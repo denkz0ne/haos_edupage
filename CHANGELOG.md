@@ -2,6 +2,10 @@
 
 Verzie tohto forku používajú formát `YYYY.MM.N`, kde `N` je poradové číslo vydania v danom mesiaci. Každá používateľsky viditeľná aktualizácia má zvýšiť verziu v `manifest.json` a pridať krátky záznam sem.
 
+## 2026.12.8
+
+- Keeps school messages and operational notices together in one newest-first feed. Notice types remain visually distinct through icons and colors matched to EduPage references.
+
 ## 2026.12.7
 
 - Adds an inline canteen panel below the timetable, with today's or the next available menu after lessons and an expandable full week.
