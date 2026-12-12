@@ -33,6 +33,7 @@ class Edupage:
         self.hass = hass
         self.sessionid = sessionid
         self.api = APIEdupage()
+        self._past_meals = {}
 
     def _load_session(self, subdomain, sessionid, username):
         """Reload a stored EduPage session synchronously."""
@@ -219,11 +220,16 @@ class Edupage:
                 f"EDUPAGE error updating get_timetable() data for {day}: {e}"
             )
 
-    async def get_meals(self, day):
+    async def get_meals(self, day, *, cache_past=False):
+        if cache_past and day in self._past_meals:
+            return self._past_meals[day]
         try:
-            return await self.hass.async_add_executor_job(
-                self.api.get_meals, day
-            )
+            meals = await self.hass.async_add_executor_job(self.api.get_meals, day)
+            if cache_past:
+                self._past_meals[day] = meals
+                while len(self._past_meals) > 7:
+                    self._past_meals.pop(min(self._past_meals))
+            return meals
         except (IndexError, AttributeError) as e:
             _LOGGER.debug(
                 "EDUPAGE get_meals returned empty or unsupported data for %s: %s",

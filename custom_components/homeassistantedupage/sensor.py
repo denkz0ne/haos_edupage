@@ -20,6 +20,7 @@ from .const import (
 )
 from .calendar import _EXAM_TYPES, _parse_notification_date
 from .event import _event_type_value
+from .overview_data import meal_pickup_stamps
 from .entity_helpers import compact_entity_name, student_device_info
 
 _LOGGER = logging.getLogger("custom_components.homeassistant_edupage")
@@ -540,6 +541,8 @@ class EduPageSubjectSensor(StateRestoringSensor):
 class EduPageNotificationSensor(StateRestoringSensor):
     """Notification sensor for a specific student (counts all event types)."""
 
+    _unrecorded_attributes = frozenset({"meal_pickups"})
+
     def _coerce_restored(self, raw_state):
         try:
             return int(float(raw_state))
@@ -602,6 +605,9 @@ class EduPageNotificationSensor(StateRestoringSensor):
             event_type = getattr(event.event_type, "value", None) or str(event.event_type)
             type_counts[event_type] += 1
         attributes["type_counts"] = dict(type_counts)
+        attributes["meal_pickups"] = meal_pickup_stamps(
+            notifications, self._student_id, self._student_display_name
+        )
 
         events = []
 

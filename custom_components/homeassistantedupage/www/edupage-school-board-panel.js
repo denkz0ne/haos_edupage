@@ -208,13 +208,25 @@ const STYLES = `
   .timetable td .lesson .lesson-flags .tag,.mobile-period .lesson .lesson-flags .tag{font-size:9px;padding:2px 3px}
   .mobile-period{border-radius:4px;padding-block:0}.mobile-period.active{outline:0;background:color-mix(in srgb,var(--accent) 18%,var(--surface))}
   @container (max-width:790px){
-    .student,.student:nth-child(even){grid-template-areas:"schedule" "tasks" "messages" "attendance" "substitutions" "details";reading-flow:grid-rows}
-    .board-column{display:contents}.board-left>.timetable-section{grid-area:schedule}.board-left>.messages-section{grid-area:messages}
+    .student,.student:nth-child(even){grid-template-areas:"schedule" "canteen" "tasks" "messages" "attendance" "substitutions" "details";reading-flow:grid-rows}
+    .board-column{display:contents}.board-left>.timetable-section{grid-area:schedule}.board-left>.messages-section{grid-area:messages}.board-left>.canteen-section{grid-area:canteen}
     .board-right>.tasks-section{grid-area:tasks}.board-right>.attendance-section{grid-area:attendance}.board-right>.substitutions-section{grid-area:substitutions}.board-right>.school-details{grid-area:details}
     .mobile-period .lesson{min-height:46px}.mobile-period .lesson abbr{font-size:15px}
   }
   @media(max-width:540px){.message>summary{grid-template-columns:22px minmax(0,1fr) auto;gap:3px 7px}.message-icon{grid-row:1/3}}
   .inline-source{padding:7px 4px}.inline-source h4{margin:0;font-size:12px;color:var(--muted);font-weight:600}.always-visible .source-detail{margin:3px 0 0}
+  .canteen-heading{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;padding:12px 14px;font-weight:650;font-size:16px}
+  .canteen-heading svg{width:20px;height:20px;color:var(--accent)}
+  .canteen-heading::after{content:'›';margin-left:auto;color:var(--muted)}.canteen-section[open]>.canteen-heading::after{content:'⌄'}
+  .canteen-body{padding:0 12px 10px}.canteen-eyebrow{margin:0 0 5px;color:var(--muted);font-size:12px}
+  .canteen-day{background:var(--soft);border-radius:8px;margin:0 0 6px;padding:8px 10px}
+  .canteen-day-heading{display:flex;align-items:center;justify-content:space-between;gap:5px 8px;flex-wrap:wrap}
+  .canteen-menu-row{display:flex;flex-wrap:wrap;gap:3px 8px;padding:6px 0 1px;overflow-wrap:anywhere;white-space:pre-line}
+  .canteen-menu-row>b{color:var(--muted);font-size:12px}
+  .canteen-pickup{font-size:12px;color:var(--success);font-weight:600}
+  .canteen-record{margin:5px 0;font-size:12px;color:var(--muted)}
+  .canteen-week>summary,.canteen-history>summary{cursor:pointer;padding:7px 0;font-weight:600;color:var(--accent)}
+  .canteen-week>summary small{font-weight:400;color:var(--muted);margin-left:5px}
   @media(prefers-reduced-motion:reduce){.spinner,.icon-button.busy svg{animation:none}}
 `;
 
@@ -236,7 +248,9 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     this._localCache = { students: null, mappingAt: 0, records: new Map() };
     this._seenStates = new Map();
     this._mappingLoading = false;
-    this._menuOpen = false;
+    this._menuEntity = null;
+    this._menuDate = '';
+    this._menuRequest = 0;
     this._menuLoading = false;
     this._menuItems = null;
     this._menuError = '';
@@ -272,7 +286,9 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       this._pendingCalendars = new Set();
       this._pendingTodos = new Set();
       this._seenStates = new Map();
-      this._menuOpen = false;
+      this._menuEntity = null;
+      this._menuDate = '';
+      this._menuRequest = 0;
       this._menuLoading = false;
       this._menuItems = null;
       this._menuError = '';
@@ -734,26 +750,30 @@ class EduPageSchoolBoardPanel extends HTMLElement {
   }
 
 
-  async loadCanteen() {
-    if (this._menuLoading) return;
-    const entityId = this._students.find((item) => item.entities?.canteen)?.entities.canteen;
-    if (!entityId) {
-      this._menuError = 'Kalendár jedálne nie je dostupný.';
-      this.render();
-      return;
-    }
+  async loadCanteen(force = false) {
+    const entityId = this.selectedStudent()?.entities?.canteen;
+    if (!entityId) return;
     const generation = this._generation;
     const hass = this._hass;
+    const timeZone = hass.config.time_zone || 'UTC';
+    const now = new Date();
+    const today = parts(now, timeZone);
+    const day = dateKey(today);
+    const same = this._menuEntity === entityId && this._menuDate === day;
+    if (same && (this._menuLoading || (!force && (this._menuItems || this._menuError)))) return;
+    const request = ++this._menuRequest;
+    const current = () => generation === this._generation && request === this._menuRequest;
+    this._menuEntity = entityId;
+    this._menuDate = day;
+    this._menuItems = null;
     this._menuLoading = true;
     this._menuError = '';
     this.render();
-    const timeZone = this._hass.config.time_zone || 'UTC';
-    const today = parts(new Date(), timeZone);
+    const startDate = schoolWeek(now, timeZone).start;
     const end = new Date(Date.UTC(today.year, today.month - 1, today.day + 14));
-    const startDate = localMidnightISO(today.year, today.month, today.day, timeZone);
     const endDate = localMidnightISO(end.getUTCFullYear(), end.getUTCMonth() + 1, end.getUTCDate(), timeZone);
     try {
-      const items = await this.readRecord(`canteen:${entityId}:${dateKey(today)}`, async () => {
+      const items = await this.readRecord(`canteen:${entityId}:${day}`, async () => {
         const result = await hass.callWS({
           type: 'call_service', domain: 'calendar', service: 'get_events',
           target: { entity_id: entityId }, return_response: true,
@@ -761,38 +781,83 @@ class EduPageSchoolBoardPanel extends HTMLElement {
         });
         const response = result?.response || result || {};
         const items = response[entityId];
-        if (!Array.isArray(items) && !Array.isArray(items?.events)) throw new Error('Home Assistant nevrátil jedálny lístok.');
+        if (!Array.isArray(items) && !Array.isArray(items?.events)) throw new Error('Jedálny lístok nie je dostupný.');
         return Array.isArray(items) ? items : items.events;
-      });
-      if (generation === this._generation) this._menuItems = items;
+      }, force);
+      if (current()) this._menuItems = items;
     } catch (error) {
-      if (generation !== this._generation) return;
-      this._menuError = error?.message || 'Jedálny lístok sa nepodarilo načítať.';
+      if (current()) this._menuError = 'Jedálny lístok sa zatiaľ nepodarilo načítať.';
     } finally {
-      if (generation === this._generation) {
+      if (current()) {
         this._menuLoading = false;
         this.render();
       }
     }
   }
 
-  canteenModal() {
-    if (!this._menuOpen) return '';
-    let body = '';
-    if (this._menuLoading) body = '<div class="empty-state" role="status"><i class="spinner"></i>Načítavam jedálny lístok…</div>';
-    else if (this._menuError) body = `<div class="empty-state error" role="status">${esc(this._menuError)}</div>`;
-    else {
-      const timeZone = this._hass.config.time_zone || 'UTC';
-      const grouped = new Map();
-      for (const item of [...(this._menuItems || [])].sort((a, b) => eventDate(a.start) - eventDate(b.start))) {
-        const key = dateKey(parts(item.start, timeZone));
-        if (!grouped.has(key)) grouped.set(key, { date: item.start, meals: [] });
-        grouped.get(key).meals.push(item);
-      }
-      body = grouped.size ? [...grouped.values()].map(({ date, meals }) => `<section class="menu-day"><h3>${esc(fmtDate(date, timeZone, { weekday: 'long', day: 'numeric', month: 'long' }))}</h3>${meals.map((meal) => `<div class="menu-meal"><strong>${esc(meal.summary || 'Jedlo')}</strong><span>${esc(plainText(meal.description || meal.message || ''))}</span></div>`).join('')}</section>`).join('') : '<div class="empty-state">Jedálny lístok zatiaľ nie je zverejnený.</div>';
+  canteenSection(student) {
+    const id = student.entities?.canteen;
+    if (!id) return '';
+    const now = new Date();
+    const tz = this._hass.config.time_zone || 'UTC';
+    const today = dateKey(parts(now, tz));
+    const groups = new Map();
+    const attrs = attributes(this._hass, student.entities?.notifications);
+    const pickups = new Map();
+    for (const stamp of attrs.meal_pickups || []) {
+      const match = String(stamp).match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::\d{2})?$/);
+      if (!match) continue;
+      if (!pickups.has(match[1])) pickups.set(match[1], new Set());
+      pickups.get(match[1]).add(match[2]);
     }
-    return `<div class="menu-modal" data-action="close-menu" role="presentation"><section class="menu-dialog" role="dialog" aria-modal="true" aria-labelledby="canteen-title"><header class="menu-dialog-head"><h2 id="canteen-title">Jedálny lístok</h2><button class="icon-button" data-action="close-menu" aria-label="Zavrieť jedálny lístok">×</button></header><div class="menu-days">${body}</div></section></div>`;
+    const label = (day) => fmtDate(day + 'T12:00:00Z', 'UTC', {weekday:'long', day:'numeric', month:'long'});
+    const taken = (day) => pickups.has(day) ? `<span class="canteen-pickup">Prevzatie ${[...pickups.get(day)].sort().map(esc).join(', ')}</span>` : '';
+    let content = '<p class="empty-state">Načítavam jedálny lístok…</p>';
+    if (this._menuEntity === id && this._menuError) {
+      content = '<p class="empty-state error">Jedálny lístok sa zatiaľ nepodarilo načítať. <button type="button" class="weekday" data-canteen-retry>Skúsiť znova</button></p>';
+    } else if (this._menuEntity === id && !this._menuLoading && Array.isArray(this._menuItems)) {
+      for (const item of this._menuItems) {
+        const raw = item.start?.date || item.start;
+        const stamp = eventDate(item.start);
+        if (!Number.isFinite(stamp.getTime())) continue;
+        const day = typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : dateKey(parts(stamp, tz));
+        if (!groups.has(day)) groups.set(day, []);
+        groups.get(day).push(item);
+      }
+      const currentWeek = schoolWeek(now, tz);
+      const key = `calendar:${student.entities?.timetable}:${currentWeek.start}:${currentWeek.end}`;
+      const schedule = this._weekOffset === 0 ? this.eventList(student.entities?.timetable) : this.cache().records.get(key)?.data || [];
+      const ends = schedule.flatMap((lesson) => {
+        const start = eventDate(lesson.start);
+        const end = eventDate(lesson.end);
+        if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start ||
+          /^\[Odpadlo\]/i.test(lesson.summary || '') || /\b(?:kruzok|skolsky klub|skd|druzina)\b/i.test(String(lesson.summary || '').normalize('NFD').replace(/\p{M}/gu, '')) ||
+          dateKey(parts(start, tz)) !== today) return [];
+        return [end.getTime()];
+      });
+      const afterLessons = ends.length > 0 && now.getTime() >= Math.max(...ends);
+      const days = [...groups.keys()].sort();
+      const featured = days.find((day) => afterLessons ? day > today : day >= today);
+      const repeatToday = featured && featured !== today && pickups.has(today)
+        ? `<p class="canteen-record">Dnes · ${taken(today)}</p>` : '';
+      const card = (day) => {
+        const meals = groups.get(day) || [];
+        return `<section class="canteen-day"><div class="canteen-day-heading"><strong>${esc(label(day))}</strong>${taken(day)}</div>
+          ${meals.length ? meals.map((meal) => `<div class="canteen-menu-row"><b>${esc(meal.summary || 'Jedlo')}</b><div>${esc(plainText(meal.description || meal.message || ''))}</div></div>`).join('')
+            : '<p class="data-note">Menu nie je zverejnené.</p>'}</section>`;
+      };
+      const [year, month, dayOfMonth] = (featured || today).split('-').map(Number);
+      const date = new Date(Date.parse(localMidnightISO(year, month, dayOfMonth, tz)) + 12 * 3600000);
+      const menuWeek = schoolWeek(date,tz);
+      const weekDays = menuWeek.days.map((d) => d.key);
+      const earlier = [...pickups.keys()].filter((day) => !weekDays.includes(day) && day <= today).sort().reverse();
+      const history = earlier.length ? `<details class="canteen-history" data-section="${esc(student.key)}:canteen-history"><summary>Staršie záznamy prevzatia</summary>${earlier.map((day) => `<p class="canteen-record">${esc(label(day))} · ${taken(day)}</p>`).join('')}</details>` : '';
+      const week = `<details class="canteen-week" data-section="${esc(student.key)}:canteen-week"><summary>Celý týždeň <small>${weekDays[0].slice(8)}. ${weekDays[0].slice(5,7)}. – ${weekDays[4].slice(8)}. ${weekDays[4].slice(5,7)}.</small></summary>${weekDays.map(card).join('')}</details>`;
+      content = (featured ? `<p class="canteen-eyebrow">${featured === today ? 'Dnes' : 'Najbližší deň s menu'}</p>${card(featured)}${repeatToday}` : '<p class="empty-state">Najbližšie menu zatiaľ nie je zverejnené.</p>') + week + history;
+    }
+    return `<details class="section canteen-section" data-section="${esc(student.key)}:canteen" data-canteen><summary class="canteen-heading">${icon('food')}<span>Jedálny lístok</span></summary><div class="canteen-body">${content}</div></details>`;
   }
+
 
   attendance(student) {
     const id = student.entities?.attendance;
@@ -821,6 +886,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       ${stale ? '<p class="data-note stale-note">Niektoré údaje sú z posledného úspešného načítania.</p>' : ''}
       <div class="board-column board-left">
         <section class="section timetable-section">${sectionHead('Rozvrh hodín','calendar',week)}${this.schedule(student)}${assignmentNote}</section>
+        ${this.canteenSection(student)}
         <section class="section messages-section">${sectionHead('Nástenka','mail')}<div class="section-body">${this.messages(student, 3)}</div></section>
       </div>
       <div class="board-column board-right">
@@ -895,7 +961,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     const status = busy ? 'Načítavam údaje…' : failed ? 'Niektoré údaje sa nenačítali' : cache.mappingAt ? `Panel obnovený ${fmtTime(cache.mappingAt, this._timeZone || 'UTC')}` : '';
     const selected = this.selectedStudent();
     const content = selected ? this.studentCard(selected) : `<div class="board-notice" role="status">${this._error ? esc(this._error) : this._mappingLoading ? '<i class="spinner"></i>Načítavam účty EduPage…' : 'Nie je načítaný žiadny účet EduPage. Skontrolujte integráciu v Nastaveniach → Zariadenia a služby.'}</div>`;
-    this.shadowRoot.innerHTML = `<style>${STYLES}</style><header class="topbar"><div class="page-title">${this._narrow ? `<button class="icon-button" data-action="menu" aria-label="Otvoriť navigáciu Home Assistanta">${icon('menu')}</button>` : ''}<h1>Školská nástenka</h1></div>${this.pupilNavigation()}<div class="top-actions"><div class="top-meta"><time>${esc(fmtDate(new Date(), this._timeZone || 'UTC', { weekday: 'long', day: 'numeric', month: 'long' }))}</time><span role="status">${esc(status)}</span></div><button class="icon-button menu-button" data-action="canteen" aria-label="Otvoriť jedálny lístok" title="Jedálny lístok">${icon('food')}<span>Jedálny lístok</span></button><button class="icon-button ${busy ? 'busy' : ''}" data-action="refresh" aria-label="Obnoviť údaje" title="Obnoviť údaje" ${busy ? 'disabled' : ''}>${icon('refresh')}</button></div></header><main class="board">${this._error && this._students.length ? `<div class="board-notice error">${esc(this._error)}</div>` : ''}${content}</main>${this.canteenModal()}`;
+    this.shadowRoot.innerHTML = `<style>${STYLES}</style><header class="topbar"><div class="page-title">${this._narrow ? `<button class="icon-button" data-action="menu" aria-label="Otvoriť navigáciu Home Assistanta">${icon('menu')}</button>` : ''}<h1>Školská nástenka</h1></div>${this.pupilNavigation()}<div class="top-actions"><div class="top-meta"><time>${esc(fmtDate(new Date(), this._timeZone || 'UTC', { weekday: 'long', day: 'numeric', month: 'long' }))}</time><span role="status">${esc(status)}</span></div><button class="icon-button ${busy ? 'busy' : ''}" data-action="refresh" aria-label="Obnoviť údaje" title="Obnoviť údaje" ${busy ? 'disabled' : ''}>${icon('refresh')}</button></div></header><main class="board">${this._error && this._students.length ? `<div class="board-notice error">${esc(this._error)}</div>` : ''}${content}</main>`;
     this.shadowRoot.querySelectorAll('details').forEach((detail) => {
       detail.open = open.has(detail.dataset.section);
       if (focusedSection === detail.dataset.section) detail.querySelector('summary')?.focus({ preventScroll: true });
@@ -915,10 +981,10 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       button.addEventListener('click', () => this.changeWeek(Number(button.dataset.week)));
     });
     this.shadowRoot.querySelector('[data-action="refresh"]')?.addEventListener('click', () => this.load(true));
-    this.shadowRoot.querySelector('[data-action="canteen"]')?.addEventListener('click', () => { this._menuOpen = true; this.render(); this.loadCanteen(); });
-    this.shadowRoot.querySelectorAll('[data-action="close-menu"]').forEach((element) => element.addEventListener('click', (event) => {
-      if (event.target === element || element.tagName === 'BUTTON') { this._menuOpen = false; this.render(); }
-    }));
+    this.shadowRoot.querySelector('[data-canteen]')?.addEventListener('toggle', (event) => {
+      if (event.target.open && event.target.isConnected) this.loadCanteen();
+    });
+    this.shadowRoot.querySelector('[data-canteen-retry]')?.addEventListener('click', () => this.loadCanteen(true));
     this.shadowRoot.querySelector('[data-action="menu"]')?.addEventListener('click', () => this.dispatchEvent(new CustomEvent('hass-toggle-menu', { bubbles: true, composed: true })));
   }
 }

@@ -1,6 +1,10 @@
 """Compact, read-only projections of school data for Home Assistant."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+
+from homeassistant.util import dt as dt_util
+
+from .assignment_helpers import _normalize_name, event_recipient
 
 
 def _code(value):
@@ -89,3 +93,26 @@ def summarize_text_assessments(records) -> dict:
     ]
     items.sort(key=lambda row: row["date"] or "", reverse=True)
     return {"count": len(items), "items": items[:20]}
+
+def meal_pickup_stamps(notifications, student_id, student_name) -> list[str]:
+    """Report only pupil-addressed canteen collection events, not serving hours."""
+    stamps = set()
+    for event in notifications:
+        stamp = getattr(event, "timestamp", None)
+        if (
+            _code(getattr(event, "event_type", None)) != "strava_vydaj"
+            or not isinstance(stamp, datetime)
+            or not _pickup_for_student(event, student_id, student_name)
+        ):
+            continue
+        local = dt_util.as_local(stamp).replace(tzinfo=None) if stamp.tzinfo else stamp
+        stamps.add(local.isoformat(timespec="seconds"))
+    return sorted(stamps, reverse=True)[:62]
+
+def _pickup_for_student(event, student_id, student_name) -> bool:
+    recipient = getattr(event, "recipient", None)
+    person_id = getattr(recipient, "person_id", None)
+    if person_id is not None:
+        return str(person_id) == str(student_id)
+    name = event_recipient(event)
+    return bool(name and student_name and _normalize_name(name) == _normalize_name(student_name))

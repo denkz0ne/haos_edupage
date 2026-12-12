@@ -177,10 +177,16 @@ async def _collect_data(edupage, student, student_name):
 
     canteen_menu_data = {}
     canteen_ok = False
-    for offset in range(14):
+    for offset in range(-today.weekday(), 14):
         current_date = today + timedelta(days=offset)
+        if offset < 0 and current_date.weekday() > 4:
+            continue
         try:
-            meals = await edupage.get_meals(current_date)
+            meals = await (
+                edupage.get_meals(current_date, cache_past=True)
+                if offset < 0
+                else edupage.get_meals(current_date)
+            )
         except Exception as e:  # noqa: BLE001
             _LOGGER.warning(
                 "Failed to fetch meals data for %s: %s",

@@ -201,7 +201,7 @@ test('messages show the newest ten first and expand older items in order', () =>
   assert.ok(html.indexOf('Správa 11') < html.indexOf('Správa 12'));
 });
 
-test('canteen menu is loaded only when the top-bar link is activated', async () => {
+test('canteen menu is loaded only when the inline section is opened', async () => {
   const Panel = createEnvironment();
   const panel = new Panel();
   let menuCalls = 0;
@@ -219,9 +219,9 @@ test('canteen menu is loaded only when the top-bar link is activated', async () 
   panel._students = [canteen];
 
   assert.equal(menuCalls, 0);
-  panel._menuOpen = true;
+  assert.match(panel.canteenSection(canteen), /data-canteen/);
   await panel.loadCanteen();
-  const html = panel.canteenModal();
+  const html = panel.canteenSection(canteen);
   assert.equal(menuCalls, 1);
   assert.match(html, /Jedálny lístok/);
   assert.match(html, /Paradajková polievka/);
@@ -682,4 +682,32 @@ test('unavailable to-do entity is not called and does not hide direct homework',
   assert.equal(calls.length, 0);
   assert.match(panel.studentCard(a),/Available direct task/);
   assert.doesNotMatch(panel.studentCard(a),/Service call requested/);
+});
+
+test('inline canteen defaults to the next service day after lessons and shows pickup times for each recorded date', () => {
+  const panel = new (createEnvironment('2026-10-09T12:15:00Z'))();
+  const a = student('a'); a.entities.canteen = 'calendar.canteen_a';
+  panel._students = [a];
+  panel._hass = {config:{time_zone:'Europe/Bratislava'},states:{
+    'sensor.a_messages':{attributes:{meal_pickups:['2026-10-09T11:43:20','2026-10-08T11:38:00']}},
+  }};
+  panel._events['calendar.a'] = [lesson('09','09','00',45,'Matematika'), lesson('09','15','00',45,'Krúžok')];
+  panel._menuEntity = a.entities.canteen;
+  panel._menuItems = [
+    {start:'2026-10-09T11:00:00+02:00',summary:'Obed',description:'Piatkové menu'},
+    {start:'2026-10-12T11:00:00+02:00',summary:'Obed',description:'Pondelkové menu'},
+    {start:'2026-10-13T11:00:00+02:00',summary:'Obed',description:'Utorkové menu'},
+  ];
+  const html = panel.canteenSection(a);
+  const summary = html.split('<details class="canteen-week"')[0];
+  assert.match(summary, /Pondelkové menu/);
+  assert.match(summary, /11:43/);
+  assert.doesNotMatch(summary, /Utorkové menu/);
+  assert.match(html, /Celý týždeň/);
+  assert.match(html, /Utorkové menu/);
+  assert.doesNotMatch(html, /Piatkové menu/);
+  assert.match(html, /11:38/);
+  const board = panel.studentCard(a);
+  assert.ok(board.indexOf('timetable-section') < board.indexOf('canteen-section'));
+  assert.ok(board.indexOf('canteen-section') < board.indexOf('messages-section'));
 });

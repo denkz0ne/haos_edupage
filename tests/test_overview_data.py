@@ -48,3 +48,22 @@ def test_official_counts_are_not_replaced_with_zero_if_missing():
     assert summary["count"] is None
     assert summary["excused_lessons"] == 0
     assert summary["as_of"] == "2026-12-11"
+
+
+def test_meal_pickups_only_include_matching_pupil_and_confirmed_collection():
+    from datetime import datetime
+    from custom_components.homeassistantedupage.overview_data import meal_pickup_stamps
+
+    def event(kind, recipient, time):
+        return SimpleNamespace(event_type=kind, recipient=recipient, timestamp=time)
+
+    morning = datetime(2026, 12, 9, 11, 40)
+    noon = datetime(2026, 12, 10, 12, 7)
+    assert meal_pickup_stamps([
+        event("strava_vydaj", "Test Pupil", morning),
+        event("strava_vydaj", "Test Pupil", noon),
+        event("strava_vydaj", "Test Pupil", noon),
+        event("strava_vydaj", "Different Pupil", datetime(2026, 12, 11, 11, 10)),
+        event("strava_vydaj", None, datetime(2026, 12, 11, 11, 11)),
+        event("strava_kredit", "Test Pupil", datetime(2026, 12, 11, 11, 12)),
+    ], 42, "Test Pupil") == ["2026-12-10T12:07:00", "2026-12-09T11:40:00"]
