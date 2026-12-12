@@ -42,6 +42,26 @@ const assessmentLabel = (record, labels) => {
   return (Object.hasOwn(labels, text) ? labels[text] : null)
     || (Object.hasOwn(labels, kind) ? labels[kind] : null) || 'Slovné hodnotenie';
 };
+const noticeType = (item) => String(item.type || item.event_type || '').trim().toLowerCase();
+const isBoardNotice = (item) => !/(?:homework|grade|mark|test|exam|znamk)/i.test(noticeType(item)) && noticeType(item) !== 'vcelicka';
+const messageGroup = (item) => {
+  const type = noticeType(item);
+  if (!type || ['sprava', 'chat', 'message', 'konzultaciemsg'].includes(type)) {
+    const title = plainText(item.title || item.text || item.description || '').trim();
+    if (/^(?:oznam\b|oznámenie\b)/i.test(title)) return 'operational';
+    return 'personal';
+  }
+  return 'operational';
+};
+const noticePresentation = (item, group) => {
+  const type = noticeType(item);
+  if (group === 'personal') return ['mail', 'person', 'Správa'];
+  if (type === 'pipnutie') return ['door', 'entry', 'Dochádzka'];
+  if (/substitution|changeroom|ttcancel|timetable/.test(type)) return ['swap', 'change', 'Zmena rozvrhu'];
+  if (type.startsWith('strava') || type === 'h_stravamenu') return ['food', 'food', 'Jedáleň'];
+  if (/document|dokument|zapisnic|payment/.test(type)) return ['document', 'document', 'Školský dokument'];
+  return ['notice', 'notice', 'Oznam zo školy'];
+};
 const subjectLabel = (name) => ({
   'slovenský jazyk a literatúra': 'SJL', 'slovenský jazyk': 'SJ',
   'matematika': 'MAT', 'anglický jazyk': 'AJ', 'nemecký jazyk': 'NJ',
@@ -56,6 +76,9 @@ const icon = (name) => {
   const paths = {
     calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18M8 15h2M14 15h2"/>',
     food: '<path d="M7 3v7M4 3v4a3 3 0 0 0 6 0V3M7 10v11M17 3c-2 2-3 5-3 8h3v10M17 3v8"/>',
+    door: '<path d="M5 21h14M7 21V4h10v17M11 4l5 2v13l-5 2zM13 13h.1"/>',
+    document: '<path d="M6 3h8l4 4v14H6zM14 3v5h5M9 12h6m-6 4h6"/>',
+    notice: '<path d="M4 10v4h4l8 4V6l-8 4zM8 14l2 5h3l-2-4m9-6 2-1m-2 7 2 1"/>',
     mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 9 7 9-7"/>',
     tasks: '<rect x="4" y="4" width="16" height="17" rx="2"/><path d="M9 4V2h6v2M8 12l2 2 5-5M8 18h8"/>',
     grades: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/>',
@@ -157,6 +180,41 @@ const STYLES = `
   .detail-content{padding:0 10px 8px}.detail-content .metric{margin:4px 0}.detail-content .source-detail{margin:5px 0}.detail-content .term-values{margin:10px 0}.school-fact small{display:block;color:var(--muted)}
   @container (max-width:790px){.student,.student:nth-child(even){grid-template-columns:minmax(0,1fr);grid-template-areas:"schedule" "tasks" "messages" "details"}.timetable-scroll{display:none}.timetable-mobile{display:block}}
   @media(max-width:540px){.board{padding:9px}.topbar{gap:6px}.top-meta{display:none}.topbar .pupil-navigation{order:2;width:100%;margin:0}.pupil-link{flex:1}.topbar .top-actions{margin-left:auto;gap:5px}.page-title h1{font-size:16px}.page-title{gap:5px}}
+  .student,.student:nth-child(even){grid-template-areas:none;grid-template-rows:auto;align-items:start}
+  .board-column{display:grid;min-width:0;gap:15px;align-content:start}
+  .board-left{grid-column:1}.board-right{grid-column:2}
+  .board-column>.section{grid-area:auto}
+  .stale-note{margin:0}
+  .message-group+.message-group{margin-top:5px;border-top:1px solid var(--line)}
+  .message-group h4{margin:0;padding:7px 0 3px;color:var(--muted);font-size:12px;font-weight:650}
+  .message-group h4 svg{width:15px;height:15px;vertical-align:-3px;margin-right:5px}
+  .message>summary{grid-template-columns:22px minmax(70px,112px) minmax(0,1fr) 64px;align-items:center}
+  .message-icon{display:grid;place-items:center;background:#566875;color:#fff;width:21px;height:21px;border-radius:50%}
+  .message-icon svg{width:13px;height:13px}
+  .message-icon.person{background:#a75400}.message-icon.entry{background:#14754d}.message-icon.change{background:#a84914}.message-icon.document{background:#a32b60}.message-icon.food{background:#356e85}
+  .message[open] .message-text{padding-left:30px}
+  .school-details .detail-group{border:0}.school-details .detail-group>summary{padding:10px 12px}
+  .always-visible .metric{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:7px 4px;box-shadow:none}.always-visible .metric:last-child{border-bottom:0}
+  .always-visible .metric-value{font-size:14px}.always-visible .metric-label{margin-bottom:2px}.always-visible .section-body{padding-bottom:8px}
+  .timetable-section{border:0}.timetable-section .section-head{border:0}
+  .timetable{border-spacing:3px}.timetable td,.timetable td.empty,.timetable td.active,.timetable tr.today td:not(.active){border:0;border-radius:4px;box-shadow:none}
+  .timetable td{height:56px;background:color-mix(in srgb,var(--text) 6%,var(--surface))}
+  .timetable td.active{background:color-mix(in srgb,var(--accent) 23%,var(--surface))}
+  .timetable td .lesson,.mobile-period .lesson{position:relative;display:grid;justify-items:center;justify-content:stretch;align-content:center;min-height:56px;height:auto;padding:0 3px;gap:0}
+  .timetable td .lesson abbr,.mobile-period .lesson abbr{font-size:17px;font-weight:750;line-height:1.04;text-align:center;max-width:100%}
+  .timetable td .lesson .lesson-room,.mobile-period .lesson .lesson-room{position:absolute;bottom:3px;left:4px;max-width:calc(100% - 8px);text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px}
+  .timetable td .lesson:has(.lesson-flags) .lesson-room,.mobile-period .lesson:has(.lesson-flags) .lesson-room{max-width:42%}
+  .timetable td .lesson .lesson-flags,.mobile-period .lesson .lesson-flags{position:absolute;left:auto;top:auto;bottom:3px;right:3px;flex-wrap:nowrap;gap:2px}
+  .timetable td .lesson .lesson-flags .tag,.mobile-period .lesson .lesson-flags .tag{font-size:9px;padding:2px 3px}
+  .mobile-period{border-radius:4px;padding-block:0}.mobile-period.active{outline:0;background:color-mix(in srgb,var(--accent) 18%,var(--surface))}
+  @container (max-width:790px){
+    .student,.student:nth-child(even){grid-template-areas:"schedule" "tasks" "messages" "attendance" "substitutions" "details";reading-flow:grid-rows}
+    .board-column{display:contents}.board-left>.timetable-section{grid-area:schedule}.board-left>.messages-section{grid-area:messages}
+    .board-right>.tasks-section{grid-area:tasks}.board-right>.attendance-section{grid-area:attendance}.board-right>.substitutions-section{grid-area:substitutions}.board-right>.school-details{grid-area:details}
+    .mobile-period .lesson{min-height:46px}.mobile-period .lesson abbr{font-size:15px}
+  }
+  @media(max-width:540px){.message>summary{grid-template-columns:22px minmax(0,1fr) auto;gap:3px 7px}.message-icon{grid-row:1/3}}
+  .inline-source{padding:7px 4px}.inline-source h4{margin:0;font-size:12px;color:var(--muted);font-weight:600}.always-visible .source-detail{margin:3px 0 0}
   @media(prefers-reduced-motion:reduce){.spinner,.icon-button.busy svg{animation:none}}
 `;
 
@@ -220,8 +278,14 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       this._menuError = '';
       this._localCache = { students: null, mappingAt: 0, records: new Map() };
     }
+    const previousStates = this._hass?.states;
     this._connection = value.connection;
     this._hass = value;
+    if (this._loaded && this._students.some((student) => {
+      const id = student.entities?.todo;
+      const state = id && value.states[id]?.state;
+      return state && state !== 'unavailable' && previousStates?.[id]?.state === 'unavailable';
+    })) this.loadTodos(true);
     if (!this._loaded) {
       this._loaded = true;
       this.load();
@@ -343,6 +407,10 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     const cache = this.cache();
     const ids = [...new Set(this._students.map((student) => student.entities?.todo).filter(Boolean))];
     await Promise.allSettled(ids.map(async (id) => {
+      if (hass.states[id]?.state === 'unavailable') {
+        this._todoErrors[id] = 'Stav splnenia úloh sa z EduPage zatiaľ nenačítal.';
+        return;
+      }
       const key = `todo:${id}`;
       const cached = cache.records.get(key)?.data;
       if (cached !== undefined) this._todos[id] = cached;
@@ -363,7 +431,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
         }, force, cache);
         if (generation === this._generation) this._todos[id] = data;
       } catch (error) {
-        if (generation === this._generation) this._todoErrors[id] = error?.message || 'Úlohy sa nepodarilo načítať.';
+        if (generation === this._generation) this._todoErrors[id] = 'Stav splnenia úloh sa z EduPage zatiaľ nenačítal.';
       } finally {
         if (generation === this._generation) {
           this._pendingTodos.delete(id);
@@ -471,7 +539,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
           ].join('');
           const rooms = [...new Set(same.map((event) => event.location).filter(Boolean))].join(', ');
           const tooltip = same.map((event) => `${subject}\n${fmtTime(event.start, timeZone)}–${fmtTime(event.end, timeZone)}\n${plainText(String(event.description || '').replace(/^EduPage (?:Subject ID|Period): -?\d+\r?$/gm, '').trim())}`).join('\n\n');
-          return `<div class="lesson ${cancelled ? 'cancelled' : ''}" title="${esc(tooltip)}"><abbr title="${esc(subject)}">${esc(subjectLabel(subject))}</abbr><small>${esc(rooms || (same.length > 1 ? `${same.length} skupiny` : ''))}</small>${flags ? `<span class="lesson-flags">${flags}</span>` : ''}</div>`;
+          return `<div class="lesson ${cancelled ? 'cancelled' : ''}" title="${esc(tooltip)}"><abbr title="${esc(subject)}">${esc(subjectLabel(subject))}</abbr><small class="lesson-room">${esc(rooms || (same.length > 1 ? `${same.length} skupiny` : ''))}</small>${flags ? `<span class="lesson-flags">${flags}</span>` : ''}</div>`;
         }).join('');
         cells += `<td colspan="${span}" class="${active ? 'active' : ''}">${lessons}</td>`;
         const number = period.numbers.size ? [...period.numbers].sort((a,b) => a-b).join('/') : numbersByTime.size ? '—' : i + 1;
@@ -522,7 +590,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     const events = attributes(this._hass, student.entities?.notifications).events || [];
     const items = (Array.isArray(events) ? events : []).filter((item) => (
       (item.text || item.description || item.title || item.name)
-      && !/(?:homework|grade|mark|test|exam)/i.test(String(item.type || item.event_type || ''))
+      && isBoardNotice(item)
     )).map((item, index) => ({ item, index, time: eventDate(item.timestamp || item.date).getTime() }))
       .sort((a, b) => {
         const aValid = Number.isFinite(a.time);
@@ -534,10 +602,14 @@ class EduPageSchoolBoardPanel extends HTMLElement {
         return aId.localeCompare(bId, undefined, { numeric: true }) || a.index - b.index;
       }).map(({ item }) => item);
     const timeZone = this._hass.config.time_zone || 'UTC';
-    const rows = items.map((item, index) => {
+    const buckets = { personal: [], operational: [] };
+    items.forEach((item, index) => {
       const text = plainText(item.text || item.description || item.title || item.name);
       const title = plainText(item.title);
-      const author = typeof (item.author || item.from) === 'object' ? (item.author || item.from).name : item.author || item.from;
+      const authorValue = item.author || item.from;
+      const author = typeof authorValue === 'object' ? authorValue?.name : authorValue;
+      const group = messageGroup(item);
+      const [glyph, tone, fallback] = noticePresentation(item, group);
       const when = item.timestamp || item.date;
       const whenDate = eventDate(when);
       const whenLabel = !Number.isNaN(whenDate.getTime()) && dateKey(parts(whenDate, timeZone)) === dateKey(parts(new Date(), timeZone)) ? fmtTime(when, timeZone) : fmtDate(when, timeZone);
@@ -545,9 +617,13 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       const clipped = preview.length > 105 ? preview.slice(0, 105).trimEnd() + '…' : preview;
       const id = item.id ?? item.event_id ?? `${when || ''}-${index}`;
       const date = when ? `<time title="${esc(fmtDate(when, timeZone))} ${esc(fmtTime(when, timeZone))}">${esc(whenLabel)}</time>` : '<span></span>';
-      return `<details class="message" data-section="${esc(`${student.key}:message:${id}`)}"><summary><span class="message-dot"></span><strong class="message-author">${esc(author || 'Správa zo školy')}</strong><span class="message-preview">${esc(clipped)}</span>${date}</summary><div class="message-text">${title && title !== text ? `<b class="message-title">${esc(title)}</b>` : ''}<p>${esc(text)}</p></div></details>`;
+      buckets[group].push(`<details class="message" data-section="${esc(`${student.key}:message:${id}`)}"><summary><span class="message-icon ${tone}">${icon(glyph)}</span><strong class="message-author">${esc(group === 'personal' ? author || fallback : fallback)}</strong><span class="message-preview">${esc(clipped)}</span>${date}</summary><div class="message-text">${title && title !== text ? `<b class="message-title">${esc(title)}</b>` : ''}<p>${esc(text)}</p></div></details>`);
     });
-    return this.inlineRows(rows, `${student.key}:messages`, limit) || '<div class="empty-state">Žiadne posledné správy na zobrazenie.</div>';
+    if (!items.length) return '<div class="empty-state">Žiadne príspevky na zobrazenie.</div>';
+    return [
+      ['personal', 'Správy od ľudí', 'mail'],
+      ['operational', 'Prevádzkové oznamy', 'notice'],
+    ].map(([group, label, glyph]) => `<section class="message-group ${group}"><h4>${icon(glyph)}${label}</h4>${this.inlineRows(buckets[group], `${student.key}:messages:${group}`, limit) || '<p class="data-note">Bez nových položiek.</p>'}</section>`).join('');
   }
 
   schoolWork(student) {
@@ -572,7 +648,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
   todos(student) {
     const id = student.entities?.todo;
     if (this._todos[id] === undefined) {
-      if (this._todoErrors[id]) return `<div class="empty-state error">${esc(this._todoErrors[id])}</div>`;
+      if (this._todoErrors[id]) return `<div class="empty-state">${esc(this._todoErrors[id])}</div>`;
       return `<div class="empty-state" role="status">${id ? '<i class="spinner"></i>Načítavam úlohy…' : 'Zoznam úloh nie je dostupný.'}</div>`;
     }
     const timeZone = this._hass.config.time_zone || 'UTC';
@@ -626,14 +702,16 @@ class EduPageSchoolBoardPanel extends HTMLElement {
   }
 
 
-  sourceDetails(student, key, label, render) {
+  sourceDetails(student, key, label, render, inline = false) {
     const id = student.entities?.[key];
     if (!id) return '';
     const entity = this._hass.states[id];
     const attrs = entity?.attributes;
     const available = !!attrs && !attrs.data_stale && entity.state !== 'unavailable' && (entity.state !== 'unknown' || !!attrs.as_of);
     const rows = available ? render(attrs, entity.state) : '';
-    return `<details class="section source-detail" data-section="${esc(student.key)}:${key}"><summary>${esc(label)}</summary><div class="section-body">${rows || (available ? '<div class="empty-state">Za toto obdobie nie sú záznamy.</div>' : '<div class="empty-state">Tento zdroj údajov nie je dostupný.</div>')}</div></details>`;
+    const body = rows || (available ? '<div class="empty-state">Za toto obdobie nie sú záznamy.</div>' : '<div class="empty-state">Tento zdroj údajov nie je dostupný.</div>');
+    if (inline) return `<div class="inline-source"><h4>${esc(label)}</h4><div>${body}</div></div>`;
+    return `<details class="section source-detail" data-section="${esc(student.key)}:${key}"><summary>${esc(label)}</summary><div class="section-body">${body}</div></details>`;
   }
 
   additionalSchoolDetails(student, group) {
@@ -644,7 +722,8 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       item(a.as_of ? 'Stav k ' + monthDay(a.as_of) : '', [
         'Vymeškané hodiny: ' + (state === 'unknown' ? '—' : state), 'Ospravedlnené: ' + (a.excused_lessons ?? '—'),
         'Neospravedlnené: ' + (a.unexcused_lessons ?? '—'),
-      ].join(' · '))
+      ].join(' · ')),
+      true
     ) + this.sourceDetails(student, 'arrival_history', 'Príchody a odchody za 30 dní', (a) =>
       (a.items || []).map((r) => item(monthDay(r.date), 'Príchod ' + (r.arrival ?? '—') + ' · Odchod ' + (r.departure ?? '—'))).join('')
     );
@@ -740,14 +819,18 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     const term = `<div class="term-values"><strong>${esc(textState(this._hass, student.entities?.term_first))}<small>1. polrok</small></strong><strong>${esc(textState(this._hass, student.entities?.term_second))}<small>2. polrok</small></strong></div>`;
     return `<article class="student" data-student="${esc(student.key)}" aria-label="${esc(student.name)}">
       ${stale ? '<p class="data-note stale-note">Niektoré údaje sú z posledného úspešného načítania.</p>' : ''}
-      <section class="section timetable-section">${sectionHead('Rozvrh hodín','calendar',week)}${this.schedule(student)}${assignmentNote}</section>
-      <section class="section tasks-section">${sectionHead('Najbližšie úlohy','tasks')}<div class="section-body">${this.taskOverview(student)}</div></section>
-      <section class="section messages-section">${sectionHead('Posledné správy','mail')}<div class="section-body">${this.messages(student, 3)}</div></section>
-      <section class="section school-details">${sectionHead('Školské detaily','people')}
-        ${detail('grades','Známky a hodnotenia','grades', `<div class="grades-section">${this.grades(student)}${term}${this.additionalSchoolDetails(student,'grades')}</div>`)}
-        ${detail('presence','Dochádzka','clock', this.attendance(student) + this.metric(student,'lesson_attendance','Záznamy absencie za 30 dní (nie hodiny)','calendar') + this.additionalSchoolDetails(student,'attendance'))}
-        ${detail('changes','Suplovanie a zvonenie','swap', this.metric(student,'timetable_changes','Suplovanie / zmeny','swap') + this.metric(student,'next_ringing','Najbližšie zvonenie','clock') + this.metric(student,'missing_teachers','Chýbajúci učitelia','people'))}
-      </section>
+      <div class="board-column board-left">
+        <section class="section timetable-section">${sectionHead('Rozvrh hodín','calendar',week)}${this.schedule(student)}${assignmentNote}</section>
+        <section class="section messages-section">${sectionHead('Nástenka','mail')}<div class="section-body">${this.messages(student, 3)}</div></section>
+      </div>
+      <div class="board-column board-right">
+        <section class="section tasks-section">${sectionHead('Najbližšie úlohy','tasks')}<div class="section-body">${this.taskOverview(student)}</div></section>
+        <section class="section attendance-section always-visible">${sectionHead('Dochádzka','clock')}<div class="section-body">${this.attendance(student)}${this.metric(student,'lesson_attendance','Záznamy absencie za 30 dní (nie hodiny)','calendar')}${this.additionalSchoolDetails(student,'attendance')}</div></section>
+        <section class="section substitutions-section always-visible">${sectionHead('Suplovanie a zvonenie','swap')}<div class="section-body">${this.metric(student,'timetable_changes','Suplovanie / zmeny','swap')}${this.metric(student,'next_ringing','Najbližšie zvonenie','clock')}${this.metric(student,'missing_teachers','Chýbajúci učitelia','people')}</div></section>
+        <section class="section school-details">
+          ${detail('grades','Známky a hodnotenia','grades', `<div class="grades-section">${this.grades(student)}${term}${this.additionalSchoolDetails(student,'grades')}</div>`)}
+        </section>
+      </div>
     </article>`;
   }
 

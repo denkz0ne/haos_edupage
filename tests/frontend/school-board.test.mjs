@@ -495,12 +495,12 @@ test('long school messages start as compact summaries but the whole body is expa
   assert.match(html, /Full ending/);
 });
 
-test('student overview puts timetable and tasks before messages and collapses secondary details', () => {
+test('student overview pairs timetable and notice board, with tasks before secondary details', () => {
   const panel = new (createEnvironment())();
   panel._hass = {config:{time_zone:'Europe/Bratislava'},states:{}};
   const html = panel.studentCard(student('a'));
   assert.ok(html.indexOf('timetable-section') < html.indexOf('tasks-section'));
-  assert.ok(html.indexOf('tasks-section') < html.indexOf('messages-section'));
+  assert.ok(html.indexOf('messages-section') < html.indexOf('tasks-section'));
   assert.ok(html.indexOf('grades-section') > html.indexOf('messages-section'));
   assert.match(html, /<section class="section school-details"/);
   assert.match(html, /<details class="detail-group"/);
@@ -554,7 +554,7 @@ test('the board has the same labelled navigation and section order for both pupi
   for (const pupil of [a,b]) {
     const html = panel.studentCard(pupil);
     assert.ok(html.indexOf('timetable-section') < html.indexOf('tasks-section'));
-    assert.ok(html.indexOf('tasks-section') < html.indexOf('messages-section'));
+    assert.ok(html.indexOf('messages-section') < html.indexOf('tasks-section'));
     assert.ok(html.indexOf('messages-section') < html.indexOf('school-details'));
   }
 });
@@ -634,4 +634,52 @@ test('readable praise and empty attendance do not misrepresent unavailable data'
   assert.match(html,/Za toto obdobie nie sú záznamy/);
   panel._hass.states['sensor.arrivals'].state = 'unavailable';
   assert.match(panel.studentCard(a),/Tento zdroj údajov nie je dostupný/);
+});
+
+test('human messages and operational notices are classified by EduPage type, not author', () => {
+  const panel = new (createEnvironment())();
+  panel._hass = {config:{time_zone:'Europe/Bratislava'},states:{
+    'sensor.a_messages': {attributes:{events:[
+      {type:'sprava',text:'Napísaná správa',author:'Učiteľ'},
+      {type:'changeroom',text:'Automatická zmena miestnosti',author:'Učiteľ'},
+      {type:'znamka',text:'Už je v známkach'},
+      {type:'homework',text:'Už je v úlohách'},
+      {type:'strava_kredit',text:'Kredit jedálne'},
+      {type:'sprava',text:'OZNAM - úprava prevádzky',author:'Administrátor'},
+    ]}},
+  }};
+  const html = panel.messages(student('a'));
+  const [human, operations] = html.split('<section class="message-group operational">');
+  assert.match(human,/Správy od ľudí/);
+  assert.match(human,/Napísaná správa/);
+  assert.doesNotMatch(human,/Automatická zmena/);
+  assert.match(operations,/Prevádzkové oznamy/);
+  assert.match(operations,/Automatická zmena/);
+  assert.match(operations,/Kredit jedálne/);
+  assert.match(operations,/úprava prevádzky/);
+  assert.doesNotMatch(html,/Už je v/);
+});
+
+test('attendance and substitutions are visible in their own stack, without opening details', () => {
+  const panel = new (createEnvironment())();
+  panel._hass = {config:{time_zone:'Europe/Bratislava'},states:{}};
+  const html = panel.studentCard(student('a'));
+  assert.match(html, /class="board-column board-left"/);
+  assert.match(html, /class="board-column board-right"/);
+  assert.match(html, /<section class="section attendance-section always-visible"/);
+  assert.match(html, /<section class="section substitutions-section always-visible"/);
+  assert.doesNotMatch(html, /<details[^>]*:(?:presence|changes)"/);
+});
+
+test('unavailable to-do entity is not called and does not hide direct homework', async () => {
+  const panel = new (createEnvironment())();
+  const a = student('a'); a.school_work = {fresh:true,items:[{kind:'hw',title:'Available direct task'}]};
+  panel._students = [a];
+  const calls = [];
+  panel._hass = {config:{time_zone:'Europe/Bratislava'},states:{'todo.a':{state:'unavailable'}},
+    callWS: (m) => { calls.push(m); return Promise.reject(new Error('Service call requested response data but did not match any entities')); }};
+  await panel.loadTodos();
+  assert.equal(calls.length, 0);
+  assert.match(panel.studentCard(a),/Available direct task/);
+  assert.doesNotMatch(panel.studentCard(a),/Service call requested/);
 });
