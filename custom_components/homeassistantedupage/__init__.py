@@ -1,11 +1,13 @@
 import logging
 import asyncio
 from datetime import datetime, timedelta
+from weakref import WeakValueDictionary
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_USERNAME
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers import (
     config_validation as cv,
     device_registry as dr,
@@ -290,9 +292,11 @@ def _async_group_config_entry_entities(
     if hass.config_entries.async_get_entry(entry.entry_id) is None:
         return
 
+    device_info = student_device_info(student_id, student_name)
+    as_dict = getattr(device_info, "as_dict", None)
     device = dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id,
-        **student_device_info(student_id, student_name),
+        **(as_dict() if callable(as_dict) else device_info),
     )
     entity_registry = er.async_get(hass)
     for entity in er.async_entries_for_config_entry(
@@ -330,10 +334,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except Exception as e:  # noqa: BLE001
         raise ConfigEntryNotReady("Could not load stored EduPage session") from e
 
-    fetch_lock = asyncio.Lock()
+    # All children under the same school login can share server-side session
+    # context. Hold one lock around selection plus reads, not just individual RPCs.
+    locks = hass.data.setdefault(f"{DOMAIN}_login_locks", WeakValueDictionary())
+    lock_key = (str(subdomain).strip().casefold(), str(username).strip().casefold())
+    fetch_lock = locks.setdefault(lock_key, asyncio.Lock())
+    last_school_work = []
 
     async def fetch_data():
         """Fetch timetable, canteen and notification data for the student."""
+        nonlocal last_school_work
         _LOGGER.debug("INIT called fetch_data")
 
         async with fetch_lock:
@@ -356,7 +366,37 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 # Student accounts raise NotParentException and remain unchanged.
                 await edupage.switch_to_child(student)
 
-                return await _collect_data(edupage, student, student_name)
+                result = await _collect_data(edupage, student, student_name)
+                today = dt_util.now().date()
+                try:
+                    school_work = await edupage.get_school_work(
+                        student_id, today - timedelta(days=14), today + timedelta(days=14)
+                    )
+                    fresh_school_work = []
+                    for row in school_work:
+                        category = row.type.category
+                        kind = category.value if category is not None else "other"
+                        if kind == "present":
+                            continue
+                        due = row.date_to
+                        if due is None and not row.due_next_lesson:
+                            due = row.date_from
+                        fresh_school_work.append({
+                            "kind": kind,
+                            "title": row.name or row.details or row.type.name or "",
+                            "subject": getattr(row.subject, "name", None),
+                            "date": due.isoformat() if due is not None else None,
+                            "published": row.created.isoformat(),
+                        })
+                    fresh_school_work.sort(key=lambda item: item["published"], reverse=True)
+                    last_school_work = fresh_school_work[:100]
+                    result.setdefault("data_ok", {})["school_work"] = True
+                except Exception as error:  # noqa: BLE001
+                    # This optional source is independent of timeline and to-do.
+                    _LOGGER.warning("EduPage school-work page unavailable (%s)", type(error).__name__)
+                    result.setdefault("data_ok", {})["school_work"] = False
+                result["school_work"] = last_school_work
+                return result
 
             except EdupageSessionExpired as e:
                 _LOGGER.error("INIT session expired during update: %s", e)

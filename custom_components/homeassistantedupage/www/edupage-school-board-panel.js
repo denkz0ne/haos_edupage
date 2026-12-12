@@ -7,10 +7,15 @@ const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[char]));
 const eventDate = (value) => new Date(value?.dateTime || value?.date || value);
-const parts = (value, timeZone) => Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-  timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit',
-  minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-}).formatToParts(eventDate(value)).filter((part) => part.type !== 'literal').map(({ type, value: v }) => [type, Number(v)]));
+const PART_FORMATTERS = new Map();
+const parts = (value, timeZone) => {
+  if (!PART_FORMATTERS.has(timeZone)) PART_FORMATTERS.set(timeZone, new Intl.DateTimeFormat('en-US', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit',
+    minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }));
+  return Object.fromEntries(PART_FORMATTERS.get(timeZone).formatToParts(eventDate(value))
+    .filter((part) => part.type !== 'literal').map(({ type, value: v }) => [type, Number(v)]));
+};
 const dateKey = (p) => `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
 const fmtDate = (value, timeZone, options = { day: 'numeric', month: 'numeric' }) => {
   const date = eventDate(value);
@@ -95,8 +100,8 @@ const STYLES = `
   .timetable-scroll{overflow-x:auto;padding:4px 6px 6px}.timetable{width:100%;min-width:480px;table-layout:fixed;border-collapse:separate;border-spacing:3px}.timetable th,.timetable td{padding:0}.timetable col.day-col{width:35px}.period-head{text-align:center;height:35px;font-size:14px;font-weight:700;color:var(--text)}.period-head span{display:block;font-size:11px;font-weight:400;color:var(--muted);margin-top:3px;white-space:nowrap}.day-label{text-align:center;font-size:14px;color:var(--muted)}.day-label span{display:block;font-size:10px;font-weight:400;margin-top:2px}.day-label.today{color:var(--accent);font-weight:800}.timetable td{height:44px;background:var(--soft);border:1px solid color-mix(in srgb,var(--line) 70%,transparent);border-radius:6px;vertical-align:middle}.timetable td.empty{background:color-mix(in srgb,var(--text) 1.5%,var(--surface));border-color:color-mix(in srgb,var(--line) 45%,transparent)}
   .timetable tr.today td:not(.active){background:color-mix(in srgb,#58a8ef 12%,var(--surface));border-color:color-mix(in srgb,#58a8ef 24%,var(--line))}.timetable tr.today td.empty{background:color-mix(in srgb,#58a8ef 8%,var(--surface))}.lesson{display:grid;justify-items:center;align-content:center;padding:2px 3px;gap:1px;position:relative;height:42px;min-height:42px;line-height:1.2}.lesson abbr{font-size:16px;font-weight:700;text-decoration:none;text-align:center;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.lesson small{font-size:12px;color:var(--muted);text-align:center}.timetable td.active{border:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 24%,var(--surface));box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 26%,transparent)}.lesson.cancelled abbr{text-decoration:line-through;color:var(--muted)}.lesson:has(.lesson-flags) small{justify-self:start;max-width:calc(100% - 32px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lesson-flags{position:absolute;bottom:2px;top:auto;right:2px;left:auto;display:flex;gap:3px;flex-wrap:wrap;justify-content:center}.tag{font-size:8px;font-weight:700;border-radius:4px;padding:1px 2px;background:var(--soft);color:var(--muted)}.tag.now{background:var(--accent);color:var(--text-primary-color,#fff)}.tag.amber{background:color-mix(in srgb,#f6be37 20%,var(--surface));color:var(--warning)}.tag.homework,.tag.substitution{font-size:12px;line-height:1;padding:3px 5px;border-radius:5px;letter-spacing:.1px}.tag.red{background:color-mix(in srgb,var(--danger) 10%,var(--surface));color:var(--danger)}
   .message{display:grid;grid-template-columns:7px 112px minmax(0,1fr) 74px;column-gap:8px;padding:3px 0;border-bottom:1px solid var(--line)}.message:last-child{border:0}.message-dot{width:6px;height:6px;margin-top:7px;background:var(--tone);border-radius:50%}.message-author{font-size:13px;line-height:1.4}.message time{font-size:11px;color:var(--muted);text-align:right;line-height:1.5}.message p{margin:0;white-space:pre-line;overflow-wrap:anywhere;font-size:14px;line-height:1.45}.message-title{display:block;font-size:14px;margin-bottom:3px}
-  .two-panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;align-items:start}.task{display:grid;grid-template-columns:16px minmax(0,1fr);gap:8px;padding:3px 0;border-bottom:1px solid var(--line)}.task:last-child{border:0}.checkbox{width:15px;height:15px;border:1.5px solid var(--muted);border-radius:3px;margin-top:2px;display:grid;place-items:center;font-size:11px}.task.done .checkbox{background:#279467;border-color:#279467;color:white}.task.done{color:var(--muted)}.task.done .task-text{text-decoration:line-through}.task-main{display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin-bottom:3px;font-size:14px}.task-main strong{font-weight:700}.task-main time{font-size:12px;white-space:nowrap;color:var(--muted)}.task-text{font-size:13px;line-height:1.4;white-space:pre-line;overflow-wrap:anywhere}.task.overdue .task-main{color:var(--danger)}.task.overdue .checkbox{border-color:var(--danger)}.task-status{font-size:11px;margin-top:3px;color:var(--muted)}.task.overdue .task-status{color:var(--danger)}
-  .grade-row{display:grid;grid-template-columns:minmax(0,1fr) 29px 42px;align-items:center;gap:7px;padding:5px 0;border-bottom:1px solid var(--line);min-height:36px}.grade-row:last-child{border:0}.grade-row b{font-size:14px;line-height:1.25;font-weight:600;overflow-wrap:anywhere}.grade-row small{display:block;font-size:12px;line-height:1.3;color:var(--muted);margin-top:3px}.grade-row time{font-size:12px;color:var(--muted);text-align:right}.grade{display:grid;place-items:center;width:27px;height:27px;border-radius:50%;font-size:16px;font-weight:700;background:var(--soft);color:var(--text)}.grade.good{background:color-mix(in srgb,#38ab73 18%,var(--surface));color:var(--success)}.grade.warning{background:color-mix(in srgb,#f6be37 23%,var(--surface));color:var(--warning)}.grade.bad{background:color-mix(in srgb,var(--danger) 16%,var(--surface));color:var(--danger)}
+  .two-panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;align-items:start}.task{display:grid;grid-template-columns:16px minmax(0,1fr);gap:8px;padding:3px 0;border-bottom:1px solid var(--line)}.task-source{grid-template-columns:minmax(0,1fr)}.task:last-child{border:0}.checkbox{width:15px;height:15px;border:1.5px solid var(--muted);border-radius:3px;margin-top:2px;display:grid;place-items:center;font-size:11px}.task.done .checkbox{background:#279467;border-color:#279467;color:white}.task.done{color:var(--muted)}.task.done .task-text{text-decoration:line-through}.task-main{display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin-bottom:3px;font-size:14px}.task-main strong{font-weight:700}.task-main time{font-size:12px;white-space:nowrap;color:var(--muted)}.task-text{font-size:13px;line-height:1.4;white-space:pre-line;overflow-wrap:anywhere}.task.overdue .task-main{color:var(--danger)}.task.overdue .checkbox{border-color:var(--danger)}.task-status{font-size:11px;margin-top:3px;color:var(--muted)}.task.overdue .task-status{color:var(--danger)}
+  .grade-row{display:grid;grid-template-columns:minmax(0,1fr) 29px 42px;align-items:center;gap:7px;padding:5px 0;border-bottom:1px solid var(--line);min-height:36px}.grade-row-text{grid-template-columns:minmax(0,1fr) 42px}.grade-row .grade-text{display:block;white-space:pre-line;overflow-wrap:anywhere;font-size:13px;font-weight:600;line-height:1.35;margin-top:3px}.grade-row:last-child{border:0}.grade-row b{font-size:14px;line-height:1.25;font-weight:600;overflow-wrap:anywhere}.grade-row small{display:block;font-size:12px;line-height:1.3;color:var(--muted);margin-top:3px}.grade-row time{font-size:12px;color:var(--muted);text-align:right}.grade{display:grid;place-items:center;width:27px;height:27px;border-radius:50%;font-size:16px;font-weight:700;background:var(--soft);color:var(--text)}.grade.good{background:color-mix(in srgb,#38ab73 18%,var(--surface));color:var(--success)}.grade.warning{background:color-mix(in srgb,#f6be37 23%,var(--surface));color:var(--warning)}.grade.bad{background:color-mix(in srgb,var(--danger) 16%,var(--surface));color:var(--danger)}
   .extras{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.metric{display:flex;align-items:center;gap:7px;min-width:0;padding:8px;border-radius:9px;background:var(--surface);border:1px solid color-mix(in srgb,var(--line) 65%,transparent)}.metric>svg{color:var(--accent);width:20px;height:20px}.metric-content{flex:1;min-width:0}.metric-label{font-size:12px;color:var(--muted);margin-bottom:3px}.metric-value{font-size:16px;line-height:1.25;font-weight:700;overflow-wrap:anywhere}.term-values{display:flex;gap:3px 8px;flex-wrap:wrap;font-size:15px}.term-values small{font-size:11px;color:var(--muted);font-weight:400;margin-left:4px}.empty-state{padding:13px 11px;color:var(--muted);font-size:14px;line-height:1.5}.schedule-empty{min-height:278px;display:grid;align-content:center;text-align:center;gap:6px}.schedule-empty strong{font-size:16px;color:var(--text)}.error{color:var(--danger)}.board-notice{grid-column:1/-1;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px}.all-records{margin-top:4px}.all-records summary{cursor:pointer;color:var(--accent);font-size:12px;padding:5px 0;list-style-position:inside}.all-records[open] summary{border-bottom:1px solid var(--line)}.data-note{font-size:12px;color:var(--muted);padding:5px 10px}.spinner{display:inline-block;width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite;margin-right:6px;vertical-align:middle}
   @media(min-width:1900px){.board{gap:18px;padding:16px}.lesson abbr{font-size:18px}.lesson small{font-size:13px}.timetable td{height:53px}.message p{font-size:15px}}
   .attendance-times{display:block;font-size:11px;line-height:1.35;color:var(--muted);margin-top:3px;white-space:nowrap}.menu-button{width:auto;padding:0 10px;display:flex;gap:6px;align-items:center;color:var(--accent);font-size:13px}.menu-button svg{width:18px;height:18px}.menu-modal{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:18px;background:rgba(15,23,42,.48)}.menu-dialog{width:min(680px,100%);max-height:min(80vh,760px);overflow:auto;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 55px rgba(15,23,42,.25)}.menu-dialog-head{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;background:var(--surface);border-bottom:1px solid var(--line)}.menu-dialog-head h2{margin:0;font-size:20px}.menu-days{padding:4px 16px 14px}.menu-day{padding:12px 0;border-bottom:1px solid var(--line)}.menu-day:last-child{border:0}.menu-day h3{margin:0 0 7px;font-size:16px;text-transform:capitalize}.menu-meal{display:grid;grid-template-columns:96px 1fr;gap:8px;padding:4px 0;line-height:1.4}.menu-meal strong{font-size:13px}.menu-meal span{white-space:pre-line;font-size:14px}
@@ -129,13 +134,15 @@ class EduPageSchoolBoardPanel extends HTMLElement {
   }
 
   connectedCallback() {
-    this._timer = window.setInterval(() => this.render(), 60000);
+    this._timer = window.setInterval(() => this.queueRender(), 60000);
     this._refreshTimer = window.setInterval(() => this.load(true), REFRESH_MS);
   }
 
   disconnectedCallback() {
     window.clearInterval(this._timer);
     window.clearInterval(this._refreshTimer);
+    if (this._frame != null) window.cancelAnimationFrame?.(this._frame);
+    this._frame = null;
   }
 
   set narrow(value) { this._narrow = value; this.render(); }
@@ -154,6 +161,10 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       this._pendingCalendars = new Set();
       this._pendingTodos = new Set();
       this._seenStates = new Map();
+      this._menuOpen = false;
+      this._menuLoading = false;
+      this._menuItems = null;
+      this._menuError = '';
       this._localCache = { students: null, mappingAt: 0, records: new Map() };
     }
     this._connection = value.connection;
@@ -162,8 +173,17 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       this._loaded = true;
       this.load();
     } else if (this._timeZone !== value.config.time_zone || this.relevantIds().some((id) => this._seenStates.get(id) !== value.states[id])) {
-      this.render();
+      this.queueRender();
     }
+  }
+
+  queueRender(schedule = window.requestAnimationFrame?.bind(window)) {
+    if (!schedule) return this.render();
+    if (this._frame != null) return;
+    this._frame = schedule(() => {
+      this._frame = null;
+      this.render();
+    });
   }
 
   cache() {
@@ -332,7 +352,6 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       const durations = group.map((event) => Math.round((event.end - event.start) / 60000)).sort((a, b) => a - b);
       period.end = period.start + Math.min(45, durations[Math.floor(durations.length / 2)] || 45);
     });
-    const usable = events.filter((event) => !/^\[Odpadlo\]/i.test(event.summary || ''));
     const assignments = this.eventList(student.entities?.assignments);
     const today = dateKey(parts(now, timeZone));
     const rows = week.days.map((day, dayIndex) => {
@@ -354,7 +373,8 @@ class EduPageSchoolBoardPanel extends HTMLElement {
         }));
         while (i + span < periods.length && periods[i + span].start < latestEnd
           && !dayEvents.some((event) => periods[i + span].starts.includes(event.minute))) span += 1;
-        const active = group.some((event) => usable.includes(event) && now >= event.start && now < event.end);
+        const inProgress = (event) => !/^\[Odpadlo\]/i.test(event.summary || '') && now >= event.start && now < event.end;
+        const active = group.some(inProgress);
         const bySubject = new Map();
         group.forEach((event) => {
           const subject = plainText(event.summary || event.message || 'Hodina').replace(/^\[Odpadlo\]\s*/i, '');
@@ -374,7 +394,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
             .filter((line) => /^(?:Suplovanie|Správa suplovania|Učiteľ\/ka podľa rozvrhu):/i.test(line.trim()))
             .join('\n')).filter(Boolean).join('\n');
           const flags = [
-            active && !cancelled ? '<span class="tag now">TERAZ</span>' : '',
+            !cancelled && same.some(inProgress) ? '<span class="tag now">TERAZ</span>' : '',
             cancelled ? '<span class="tag red">ODPADLO</span>' : '',
             matches.some((task) => /\[(?:Písomka|Test|Skúšanie)\]/i.test(task.summary)) ? '<span class="tag amber">TEST</span>' : '',
             substitutionText ? `<span class="tag amber substitution" title="${esc(substitutionText)}">SUPL</span>` : '',
@@ -425,6 +445,22 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     return this.inlineRows(rows, `${student.key}:messages`, 10) || '<div class="empty-state">Žiadne posledné správy na zobrazenie.</div>';
   }
 
+  schoolWork(student) {
+    const work = student.school_work;
+    if (!work) return '';
+    const labels = {hw: 'Domáca úloha', exam: 'Písomka', test: 'Test', project: 'Projekt', other: 'Zadanie'};
+    const items = (work.items || []).filter((item) => item.title);
+    const timeZone = this._hass.config.time_zone || 'UTC';
+    const rows = items.map((item) => {
+      const due = item.date ? fmtDate(`${item.date}T12:00:00`, timeZone) : 'Bez pevného termínu';
+      return `<article class="task task-source"><div><div class="task-main"><strong>${esc(labels[item.kind] || labels.other)}${item.subject ? ` · ${esc(item.subject)}` : ''}</strong><time>${esc(due)}</time></div><div class="task-text">${esc(item.title)}</div></div></article>`;
+    });
+    const stale = work.fresh ? '' : '<p class="data-note" role="status">Zoznam z EduPage sa nepodarilo obnoviť.</p>';
+    return rows.length
+      ? '<p class="data-note">Zadania priamo z EduPage (bez stavu splnenia)</p>' + this.inlineRows(rows, `${student.key}:school-work`, 4) + stale
+      : stale;
+  }
+
   todos(student) {
     const id = student.entities?.todo;
     if (this._todos[id] === undefined) {
@@ -438,14 +474,22 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       const description = plainText(item.description);
       const subject = description.match(/(?:^|\n)Predmet:\s*(.+)/i)?.[1] || (summary.includes(':') ? summary.split(':')[0] : '');
       const due = item.due ? (String(item.due).includes('T') ? dateKey(parts(item.due, timeZone)) : String(item.due).slice(0, 10)) : '';
-      return { ...item, subject, text: subject && summary.startsWith(`${subject}:`) ? summary.slice(subject.length + 1).trim() : summary, due, done: item.status === 'completed' };
-    }).sort((a, b) => Number(a.done) - Number(b.done) || (a.due || '9999').localeCompare(b.due || '9999'));
+      const published = description.match(/(?:^|\n)Zadan\u00e9:\s*(\d{4}-\d{2}-\d{2}T[^\s]+)/i)?.[1];
+      const recorded = published ? Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/i.test(published) ? published : published + 'Z') : NaN;
+      const sortDate = Number.isFinite(recorded) ? recorded : (Date.parse(due) || 0);
+      return { ...item, sortDate, subject, text: subject && summary.startsWith(`${subject}:`) ? summary.slice(subject.length + 1).trim() : summary, due, done: item.status === 'completed' };
+    }).sort((a, b) => b.sortDate - a.sortDate);
     const rows = items.map((item) => {
       const overdue = !item.done && item.due && item.due < today;
       const due = item.due === today ? 'Dnes' : item.due ? fmtDate(`${item.due}T12:00:00`, timeZone) : 'Bez termínu';
       return `<article class="task ${overdue ? 'overdue' : ''} ${item.done ? 'done' : ''}"><span class="checkbox" aria-label="${item.done ? 'Splnené' : 'Nesplnené'}">${item.done ? '✓' : ''}</span><div><div class="task-main"><strong>${esc(item.subject || 'Domáca úloha')}</strong><time>${esc(due)}</time></div><div class="task-text">${esc(item.text)}</div>${overdue || item.done ? `<div class="task-status">${overdue ? 'Po termíne' : 'Splnené'}</div>` : ''}</div></article>`;
     });
     const note = this._todoErrors[id] ? `<p class="data-note error">${esc(this._todoErrors[id])} Zobrazené sú posledné načítané úlohy.</p>` : '';
+    if (student.school_work?.items?.some((item) => item.title && item.kind === 'hw')) {
+      if (!rows.length) return note;
+      const key = esc(`${student.key}:timeline-homework`);
+      return `<details class="all-records" data-section="${key}"><summary>Úlohy z oznámení so stavom splnenia (${rows.length})</summary>${rows.join('')}</details>` + note;
+    }
     return (this.inlineRows(rows, `${student.key}:tasks`, 4) || '<div class="empty-state">Žiadne úlohy na zobrazenie.</div>') + note;
   }
 
@@ -459,7 +503,12 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     const rows = items.map((item) => {
       const numeric = Number(item.grade);
       const color = numeric > 0 && numeric <= 2 ? 'good' : numeric >= 4 ? 'bad' : numeric === 3 ? 'warning' : '';
-      return `<article class="grade-row"><div><b>${esc(item.name)}</b>${item.title ? `<small>${esc(item.title)}</small>` : ''}</div><strong class="grade ${color}">${esc(item.grade)}</strong><time>${esc(fmtDate(item.date, timeZone))}</time></article>`;
+      const heading = `<b>${esc(item.name)}</b>${item.title ? `<small>${esc(item.title)}</small>` : ''}`;
+      const date = `<time>${esc(fmtDate(item.date, timeZone))}</time>`;
+      if (!/^[1-5][+-]?$/.test(String(item.grade).trim())) {
+        return `<article class="grade-row grade-row-text"><div>${heading}<strong class="grade-text">${esc(item.grade)}</strong></div>${date}</article>`;
+      }
+      return `<article class="grade-row"><div>${heading}</div><strong class="grade ${color}">${esc(item.grade)}</strong>${date}</article>`;
     });
     return this.inlineRows(rows, `${student.key}:grades`, 4) || '<div class="empty-state">Posledné známky zatiaľ nie sú dostupné.</div>';
   }
@@ -469,13 +518,15 @@ class EduPageSchoolBoardPanel extends HTMLElement {
   }
 
   async loadCanteen() {
-    if (this._menuLoading || this._menuItems !== null) return;
+    if (this._menuLoading) return;
     const entityId = this._students.find((item) => item.entities?.canteen)?.entities.canteen;
     if (!entityId) {
       this._menuError = 'Kalendár jedálne nie je dostupný.';
       this.render();
       return;
     }
+    const generation = this._generation;
+    const hass = this._hass;
     this._menuLoading = true;
     this._menuError = '';
     this.render();
@@ -485,8 +536,8 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     const startDate = localMidnightISO(today.year, today.month, today.day, timeZone);
     const endDate = localMidnightISO(end.getUTCFullYear(), end.getUTCMonth() + 1, end.getUTCDate(), timeZone);
     try {
-      this._menuItems = await this.readRecord(`canteen:${entityId}:${dateKey(today)}`, async () => {
-        const result = await this._hass.callWS({
+      const items = await this.readRecord(`canteen:${entityId}:${dateKey(today)}`, async () => {
+        const result = await hass.callWS({
           type: 'call_service', domain: 'calendar', service: 'get_events',
           target: { entity_id: entityId }, return_response: true,
           service_data: { start_date_time: startDate, end_date_time: endDate },
@@ -496,11 +547,15 @@ class EduPageSchoolBoardPanel extends HTMLElement {
         if (!Array.isArray(items) && !Array.isArray(items?.events)) throw new Error('Home Assistant nevrátil jedálny lístok.');
         return Array.isArray(items) ? items : items.events;
       });
+      if (generation === this._generation) this._menuItems = items;
     } catch (error) {
+      if (generation !== this._generation) return;
       this._menuError = error?.message || 'Jedálny lístok sa nepodarilo načítať.';
     } finally {
-      this._menuLoading = false;
-      this.render();
+      if (generation === this._generation) {
+        this._menuLoading = false;
+        this.render();
+      }
     }
   }
 
@@ -553,7 +608,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       ${stale ? '<div class="data-note">Niektoré údaje sú z posledného úspešného načítania.</div>' : ''}
       <section class="section timetable-section">${sectionHead('Rozvrh hodín', 'calendar', `${days[0].day}. ${days[0].month}. – ${days[4].day}. ${days[4].month}.`)}${this.schedule(student)}${assignmentNote}</section>
       <section class="section messages-section">${sectionHead('Posledné správy', 'mail')}<div class="section-body">${this.messages(student)}</div></section>
-      <div class="two-panels"><section class="section tasks-section">${sectionHead('Úlohy', 'tasks')}<div class="section-body">${this.todos(student)}</div></section><section class="section grades-section">${sectionHead('Známky', 'grades')}<div class="section-body">${this.grades(student)}</div></section></div>
+      <div class="two-panels"><section class="section tasks-section">${sectionHead('Úlohy', 'tasks')}<div class="section-body">${this.schoolWork(student)}${this.todos(student)}</div></section><section class="section grades-section">${sectionHead('Známky', 'grades')}<div class="section-body">${this.grades(student)}</div></section></div>
       <div class="extras">${this.metric(student, 'timetable_changes', 'Suplovanie / zmeny', 'swap')}${this.metric(student, 'next_ringing', 'Najbližšie zvonenie', 'clock')}${this.metric(student, 'missing_teachers', 'Chýbajúci učitelia', 'people')}${this.attendance(student)}<div class="metric">${icon('chart')}<div class="metric-content"><div class="metric-label">Priemer známok</div><div class="term-values"><strong>${esc(textState(this._hass, student.entities?.term_first))}<small>1. polrok</small></strong><strong>${esc(textState(this._hass, student.entities?.term_second))}<small>2. polrok</small></strong></div></div></div></div></article>`;
   }
 
@@ -569,7 +624,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     const busy = this._mappingLoading || this._pendingCalendars.size > 0 || this._pendingTodos.size > 0;
     const cache = this.cache();
     const failed = this._error || Object.values(this._calendarErrors).some(Boolean) || Object.values(this._todoErrors).some(Boolean);
-    const status = busy ? 'Načítavam údaje…' : failed ? 'Niektoré údaje sa nenačítali' : cache.mappingAt ? `Načítané ${fmtTime(cache.mappingAt, this._timeZone || 'UTC')}` : '';
+    const status = busy ? 'Načítavam údaje…' : failed ? 'Niektoré údaje sa nenačítali' : cache.mappingAt ? `Panel obnovený ${fmtTime(cache.mappingAt, this._timeZone || 'UTC')}` : '';
     const content = this._students.length ? this._students.map((student) => this.studentCard(student)).join('') : `<div class="board-notice" role="status">${this._error ? esc(this._error) : this._mappingLoading ? '<i class="spinner"></i>Načítavam účty EduPage…' : 'Nie je načítaný žiadny účet EduPage. Skontrolujte integráciu v Nastaveniach → Zariadenia a služby.'}</div>`;
     this.shadowRoot.innerHTML = `<style>${STYLES}</style><header class="topbar"><div class="page-title">${this._narrow ? `<button class="icon-button" data-action="menu" aria-label="Otvoriť navigáciu Home Assistanta">${icon('menu')}</button>` : ''}<h1>Školská nástenka</h1></div><div class="top-actions"><div class="top-meta"><time>${esc(fmtDate(new Date(), this._timeZone || 'UTC', { weekday: 'long', day: 'numeric', month: 'long' }))}</time><span role="status">${esc(status)}</span></div><button class="icon-button menu-button" data-action="canteen" aria-label="Otvoriť jedálny lístok" title="Jedálny lístok">${icon('food')}<span>Jedálny lístok</span></button><button class="icon-button ${busy ? 'busy' : ''}" data-action="refresh" aria-label="Obnoviť údaje" title="Obnoviť údaje" ${busy ? 'disabled' : ''}>${icon('refresh')}</button></div></header><main class="board ${this._students.length === 1 ? 'single' : ''}">${this._error && this._students.length ? `<div class="board-notice error">${esc(this._error)}</div>` : ''}${content}</main>${this.canteenModal()}`;
     this.shadowRoot.querySelectorAll('details').forEach((detail) => {

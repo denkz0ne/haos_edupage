@@ -362,3 +362,118 @@ test('stale subject grades contribute to the pupil data warning', () => {
   child.entities.subjects = [{ name: 'Matematika', entity_id: 'sensor.grade' }];
   assert.match(panel.studentCard(child), /Niektoré údaje sú z posledného úspešného načítania/);
 });
+
+test('homework shows the four newest published tasks first, not the earliest deadlines', () => {
+  const panel = new (createEnvironment())();
+  panel._hass = {config: {time_zone: 'Europe/Bratislava'}};
+  panel._todos['todo.a'] = [
+    { summary: 'FirstNotice', due: '2026-10-12', description: 'Zadan\u00e9: 2026-10-01T10:00:00' },
+    { summary: 'SecondNotice', due: '2026-10-10', description: 'Zadan\u00e9: 2026-10-02T10:00:00' },
+    { summary: 'ThirdNotice', due: '2026-10-09', description: 'Zadan\u00e9: 2026-10-03T10:00:00' },
+    { summary: 'FourthNotice', due: '2026-10-08', description: 'Zadan\u00e9: 2026-10-04T10:00:00' },
+    { summary: 'NewestNotice', due: '2026-10-20', description: 'Zadan\u00e9: 2026-10-05T10:00:00' },
+  ];
+  const html = panel.todos(student('a'));
+  assert.ok(html.indexOf('NewestNotice') < html.indexOf('<details'));
+  assert.ok(html.indexOf('NewestNotice') < html.indexOf('FourthNotice'));
+  assert.ok(html.indexOf('FirstNotice') > html.indexOf('<details'));
+});
+
+test('canteen ignores late data from another HA connection', async () => {
+  const panel = new (createEnvironment())();
+  const a = student('a'); a.entities.canteen = 'calendar.canteen_a';
+  const b = student('b'); b.entities.canteen = 'calendar.canteen_b';
+  let finishOld;
+  const hass = (stu) => ({
+    connection: {}, config: {time_zone:'Europe/Bratislava'}, states:{},
+    callWS: (m) => {
+      if (m.type === 'homeassistantedupage/panel') return Promise.resolve({students:[stu]});
+      if (m.target.entity_id === 'calendar.canteen_a') return new Promise((resolve) => {finishOld = resolve;});
+      if (m.target.entity_id === 'calendar.canteen_b') return Promise.resolve(response('calendar.canteen_b', [{summary:'New menu'}]));
+      if (m.domain === 'todo') return Promise.resolve({response:{[m.target.entity_id]:{items:[]}}});
+      return Promise.resolve(response(m.target.entity_id, []));
+    },
+  });
+  panel.hass = hass(a); await tick();
+  const old = panel.loadCanteen(); await tick();
+  panel.hass = hass(b); await tick();
+  await panel.loadCanteen();
+  finishOld(response('calendar.canteen_a', [{summary:'Old menu'}]));
+  await old;
+  assert.equal(panel._menuItems[0].summary, 'New menu');
+});
+
+test('structured announcements are separate from homework and escape school-supplied text', () => {
+  const panel = new (createEnvironment())();
+  panel._hass = {config: {time_zone: 'Europe/Bratislava'}};
+  const item = student('a');
+  item.school_work = {fresh: true, items: [{kind:'exam', title:'<img> biology', date:'2026-10-10'}]};
+  const html = panel.schoolWork(item);
+  assert.match(html, /&lt;img&gt; biology/);
+  assert.doesNotMatch(html, /<img>/);
+  assert.match(html, /P\u00edsomka/);
+  assert.equal(panel.schoolWork(student('b')), '');
+});
+
+test('school homework is shown even when the notifications already contain some tasks', () => {
+  const panel = new (createEnvironment())();
+  panel._hass = {config: {time_zone: 'Europe/Bratislava'}};
+  panel._todos['todo.a'] = [{summary:'Older timeline homework'}];
+  const pupil = student('a');
+  pupil.school_work = {fresh:true, items:[
+    {kind:'hw', title:'Practice writing', subject:'Language', date:'2026-10-12'},
+    {kind:'hw', title:'Page 44 exercise', subject:'Math', date:'2026-10-12'},
+  ]};
+  assert.match(panel.schoolWork(pupil), /Practice writing/);
+  assert.match(panel.schoolWork(pupil), /Page 44 exercise/);
+});
+
+test('only the currently running subject in a shared timetable cell gets the now badge', () => {
+  const panel = new (createEnvironment('2026-10-06T08:20:00Z'))();
+  panel._hass = {config: {time_zone: 'Europe/Bratislava'}, states:{}};
+  const pupil = student('a');
+  panel._events['calendar.a'] = [
+    lesson('06', 10, '00', 45, 'Matematika'),
+    lesson('06', 10, '00', 15, 'Dejepis'),
+  ];
+  const html = panel.schedule(pupil);
+  assert.equal((html.match(/class="tag now"/g) || []).length, 1);
+});
+
+test('bursts of HA entity updates render once per frame with the latest state', () => {
+  const panel = new (createEnvironment())();
+  const frames = [];
+  let renders = 0;
+  panel._hass = {config: {time_zone: 'Europe/Bratislava'}, states: {}};
+  panel.render = () => {renders += 1;};
+  const frame = (callback) => frames.push(callback);
+  panel.queueRender(frame);
+  panel.queueRender(frame);
+  assert.equal(frames.length, 1);
+  assert.equal(renders, 0);
+  frames[0]();
+  assert.equal(renders, 1);
+});
+
+test('schoolwork rows use a full text column without reserving the checkbox track', () => {
+  const panel = new (createEnvironment())();
+  panel._hass = {config: {time_zone: 'Europe/Bratislava'}};
+  const item = student('a');
+  item.school_work = {fresh: true, items: [{kind:'hw', title:'Write exercise on page 12', date:'2026-10-10'}]};
+  assert.match(panel.schoolWork(item), /class="task task-source"/);
+  assert.match(source, /\.task-source\{grid-template-columns:minmax\(0,1fr\)\}/);
+});
+
+test('long descriptive grades get a wrapping row rather than the numeric badge', () => {
+  const panel = new (createEnvironment())();
+  panel._hass = {config: {time_zone: 'Europe/Bratislava'}, states: {
+    'sensor.grade': { attributes: { latest_grade: 'Active in class and participates', latest_grade_date: '2026-10-12' }},
+    'sensor.numeric': { attributes: { latest_grade: 1, latest_grade_date: '2026-10-11' }},
+  }};
+  const item = student('a');
+  item.entities.subjects = [{entity_id:'sensor.grade', name:'English'}, {entity_id:'sensor.numeric', name:'Math'}];
+  const html = panel.grades(item);
+  assert.match(html, /class="grade-row grade-row-text"[^>]*>.*class="grade-text">Active in class and participates/);
+  assert.match(html, /class="grade good">1</);
+  assert.match(source, /\.grade-row-text\{grid-template-columns:minmax\(0,1fr\) 42px\}/);
+});

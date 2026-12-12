@@ -137,6 +137,25 @@ class Edupage:
                 f"EDUPAGE error selecting child {student_id}: {e}"
             ) from e
 
+    async def get_school_work(self, student_id, start, end):
+        """Read the dedicated homework page only in the verified pupil context."""
+        def fetch():
+            try:
+                selected = self.api.get_selected_child()
+            except NotParentException:
+                matches = str(self.api.get_user_id()) == f"Student{student_id}"
+            else:
+                matches = (
+                    selected is not None
+                    and str(selected.person_id) == str(student_id)
+                    and selected.subdomain.casefold() == self.api.subdomain.casefold()
+                )
+            if not matches:
+                raise UpdateFailed("EduPage did not confirm the requested pupil")
+            return self.api.get_homework(start, end)
+
+        return await self.hass.async_add_executor_job(fetch)
+
     async def get_user_id(self):
         try:
             return await self.hass.async_add_executor_job(self.api.get_user_id)

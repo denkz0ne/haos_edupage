@@ -90,6 +90,10 @@ class EduPageHomeworkTodoEntity(CoordinatorEntity, TodoListEntity):
         if author_name:
             description_parts.append(f"Zadal: {author_name}")
 
+        published = getattr(event, "timestamp", None)
+        if isinstance(published, datetime):
+            description_parts.append(f"Zadané: {published.isoformat()}")
+
         is_done = bool(getattr(event, "is_done", False))
         return TodoItem(
             uid=str(getattr(event, "event_id")),

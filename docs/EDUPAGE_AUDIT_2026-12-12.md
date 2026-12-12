@@ -34,3 +34,10 @@
 1. Zelená CI, testy iba so syntetickými žiakmi. Existujúca relácia, expirácia, 2FA fixtures, čiastočné zlyhanie a anonymné overenie hraníc prístupu. Závislosti z manifestu.
 2. Po odsúhlasení overiť kandidáta na HA s jednou položkou a iba na čítanie: prihlásenie/obnovenie relácie v rozhraní, odlíšiť školský víkend od výpadku, skontrolovať rozvrh a dostupnosť jedálne. Bez posielania správ či zmien objednávok.
 3. Až potom sprístupniť obe položky a overiť oddelenie kontextov. Pred zásahom uložiť pôvodnú verziu komponentu, nezasahovať do entity registry a neprepisovať uložené účty. Návrat = vrátiť pôvodný balík, zachovať možnosti a pôvodný stav oboch položiek.
+
+### Follow-up: Home Assistant verification and dashboard behavior
+
+- Two configured entries loaded on HA Core 2026.12.2 using the 2026.12.1 release. The native panel WebSocket supplied distinct entity mappings and calendar responses; these checks did not establish exact parity with the school's mobile view. Expired prior sessions had required reauthentication before both entries loaded.
+- A timeline-derived to-do list can be empty even when the school's dedicated homework page has entries. The follow-up reads the bounded homework page after confirming the selected pupil, keeps publication time distinct from due date, and leaves completion to the timeline source.
+- Calendar/timetable and todo remain independent. Old canteen responses are ignored after a connection change. The board coalesces entity-driven draws using requestAnimationFrame and reuses time-zone formatters; no production timing benchmark is claimed. The clock badge is applied to individual subjects rather than every concurrent subject in the cell.
+- Remaining work: compare direct homework with a real multi-pupil account after updating, then normalize substitution/lesson identities; distinguish partial coordinator refreshes from the last successful school fetch and reduce repetitive term/timetable/canteen requests without guessing school-specific capabilities. Add lesson-level attendance only after checking whether each school/account exposes it; do not treat absent data as perfect attendance.

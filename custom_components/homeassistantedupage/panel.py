@@ -16,7 +16,7 @@ from .const import CONF_STUDENT_NAME, CONF_SUBDOMAIN, DOMAIN
 
 PANEL_URL = "edupage-school"
 PANEL_JS = "/homeassistantedupage/edupage-school-board-panel.js"
-PANEL_JS_VERSION = "2026.12.1"
+PANEL_JS_VERSION = "2026.12.3"
 _PANEL_DATA_KEY = "homeassistantedupage_school_board_panel"
 
 _PANEL_DATA_SCHEMA = {
@@ -130,6 +130,11 @@ def serialize_students(hass: Any, user: Any) -> list[dict[str, Any]]:
                 "entities": entities,
             }
         )
+        if entities.get("assignments") and "school_work" in data:
+            students[-1]["school_work"] = {
+                "fresh": bool((data.get("data_ok") or {}).get("school_work")),
+                "items": data.get("school_work") or [],
+            }
     return students
 
 

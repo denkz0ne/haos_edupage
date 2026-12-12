@@ -38,3 +38,23 @@ def test_panel_hides_unreadable_pupil_and_entity_ids(monkeypatch):
         "timetable": "calendar.a",
         "subjects": [{"entity_id": "sensor.a1", "name": "Allowed"}],
     }
+
+def test_panel_only_shares_school_work_with_assignment_calendar_permission(monkeypatch):
+    entry = SimpleNamespace(entry_id="a", data={}, title="A")
+    hass = SimpleNamespace(
+        config_entries=SimpleNamespace(async_entries=Mock(return_value=[entry])),
+        data={DOMAIN: {"a": SimpleNamespace(data={
+            "student": {"name": "Pupil A"},
+            "school_work": [{"kind": "exam", "title": "Sample test", "date": "2026-12-14"}],
+            "data_ok": {"school_work": True},
+        })}},
+    )
+    monkeypatch.setattr(panel, "_student_entities", lambda *_: {
+        "todo": "todo.a", "assignments": "calendar.a", "subjects": [],
+    })
+    user = SimpleNamespace(permissions=SimpleNamespace(
+        check_entity=lambda entity_id, _: entity_id == "todo.a",
+    ))
+    assert "school_work" not in panel.serialize_students(hass, user)[0]
+    user.permissions.check_entity = lambda *_: True
+    assert panel.serialize_students(hass, user)[0]["school_work"]["items"][0]["kind"] == "exam"

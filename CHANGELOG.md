@@ -2,6 +2,20 @@
 
 Verzie tohto forku používajú formát `YYYY.MM.N`, kde `N` je poradové číslo vydania v danom mesiaci. Každá používateľsky viditeľná aktualizácia má zvýšiť verziu v `manifest.json` a pridať krátky záznam sem.
 
+## 2026.12.3
+
+- Zadania z EduPage využívajú celú šírku karty a lámu sa po slovách.
+- Slovné hodnotenia sa zobrazujú v textovom stĺpci; dátum a číselné známky ostávajú samostatne.
+
+## 2026.12.2
+
+- Nástenka využíva samostatný zoznam DÚ a písomiek EduPage API 0.15.0 aj pri prázdnych oznámeniach. Priamo načítané zadania nemajú umelý stav splnenia; načítané oznámenia ho zachovávajú.
+- Najnovšie zadané úlohy sú hore, termín sa zobrazuje samostatne.
+- Jedáleň obnovuje dáta a pri zmene HA spojenia ignoruje staré odpovede.
+- Profily s rovnakým prihlasovaním na rovnakej škole nenačítavajú dáta súbežne.
+
+- Opravené upozornenie Core pri registrácii zariadenia žiaka cez staré rozhranie DeviceInfo.
+
 ## 2026.12.1
 
 - Aktualizovaná knižnica EduPage API na 0.15.0; overovanie a výber dieťaťa ďalej používajú podporované rozhranie knižnice.
