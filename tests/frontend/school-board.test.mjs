@@ -653,8 +653,10 @@ test('messages and operational notices are one chronological feed with distinct 
   assert.ok(html.indexOf('Automatická zmena') < html.indexOf('Napísaná správa'));
   assert.match(html, /message-icon change/);
   assert.match(html, /message-icon person/);
+  assert.match(source, /\.message-icon\.person\{background:#f17d0e\}/);
+  assert.match(source, /\.message-icon\.change\{background:#d25400\}/);
   assert.match(html, /message-icon food/);
-  assert.match(html, /message-icon notice/);
+  assert.match(html, /message-icon priority/);
   assert.match(html, /Kredit jedálne/);
   assert.match(html, /úprava prevádzky/);
   assert.doesNotMatch(html,/Už je v/);

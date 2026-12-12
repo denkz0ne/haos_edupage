@@ -55,11 +55,17 @@ const messageGroup = (item) => {
 };
 const noticePresentation = (item, group) => {
   const type = noticeType(item);
+  const title = plainText(item.title || item.text || item.description || '').trim().normalize('NFD')
+    .replace(/\p{M}/gu, '').toLowerCase();
   if (group === 'personal') return ['mail', 'person', 'Správa'];
   if (type === 'pipnutie') return ['door', 'entry', 'Dochádzka'];
-  if (/substitution|changeroom|ttcancel|timetable/.test(type)) return ['swap', 'change', 'Zmena rozvrhu'];
+  if (/^(?:dieta ide na vratnicu|odchod na vratnicu)/.test(title)) return ['gate', 'gate', 'Vrátnica'];
+  if (type === 'substitution') return ['people', 'change', 'Suplovanie'];
+  if (/changeroom|ttcancel|timetable/.test(type)) return ['swap', 'change', 'Zmena rozvrhu'];
   if (type.startsWith('strava') || type === 'h_stravamenu') return ['food', 'food', 'Jedáleň'];
-  if (/document|dokument|zapisnic|payment/.test(type)) return ['document', 'document', 'Školský dokument'];
+  if (/document|dokument|zapisnic|payment/.test(type) || /^(?:zapisnic|dokument)/.test(title)) return ['document', 'document', 'Školský dokument'];
+  if (/^prehlad uloh/.test(title)) return ['clock', 'digest', 'Prehľad úloh'];
+  if (/^(?:oznam|oznamenie)\b/.test(title) && ['sprava', 'message'].includes(type)) return ['priority-mail', 'priority', 'Oznam zo školy'];
   return ['notice', 'notice', 'Oznam zo školy'];
 };
 const subjectLabel = (name) => ({
@@ -76,6 +82,8 @@ const icon = (name) => {
   const paths = {
     calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18M8 15h2M14 15h2"/>',
     food: '<path d="M7 3v7M4 3v4a3 3 0 0 0 6 0V3M7 10v11M17 3c-2 2-3 5-3 8h3v10M17 3v8"/>',
+    gate: '<path d="M3 12h15m-5-5 5 5-5 5"/>',
+    'priority-mail': '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 8 7 3-3m3-2v4m0 3h.1"/>',
     door: '<path d="M5 21h14M7 21V4h10v17M11 4l5 2v13l-5 2zM13 13h.1"/>',
     document: '<path d="M6 3h8l4 4v14H6zM14 3v5h5M9 12h6m-6 4h6"/>',
     notice: '<path d="M4 10v4h4l8 4V6l-8 4zM8 14l2 5h3l-2-4m9-6 2-1m-2 7 2 1"/>',
@@ -188,7 +196,8 @@ const STYLES = `
   .message>summary{grid-template-columns:22px minmax(70px,112px) minmax(0,1fr) 64px;align-items:center}
   .message-icon{display:grid;place-items:center;background:#566875;color:#fff;width:21px;height:21px;border-radius:50%}
   .message-icon svg{width:13px;height:13px}
-  .message-icon.person{background:#a75400}.message-icon.entry{background:#14754d}.message-icon.change{background:#a84914}.message-icon.document{background:#a32b60}.message-icon.food{background:#356e85}
+  .message-icon.person{background:#f17d0e}.message-icon.entry{background:#27ae61}.message-icon.change{background:#d25400}.message-icon.document{background:#dc1e5e}
+  .message-icon.digest{background:#8d44ad}.message-icon.priority{background:#f44236}.message-icon.gate{background:#eb4b3b;border-radius:4px}.message-icon.food{background:#356e85}
   .message[open] .message-text{padding-left:30px}
   .school-details .detail-group{border:0}.school-details .detail-group>summary{padding:10px 12px}
   .always-visible .metric{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:7px 4px;box-shadow:none}.always-visible .metric:last-child{border-bottom:0}
