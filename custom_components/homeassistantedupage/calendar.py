@@ -155,6 +155,9 @@ class EdupageCalendar(CoordinatorEntity, CalendarEntity):
             )
         else:
             lesson_subject = "Neznámy predmet"
+        period = getattr(lesson, "period", None)
+        if type(period) is int and period >= 0:
+            description += f"\nEduPage Period: {period}"
         lesson_subject_prefix = "[Odpadlo] " if lesson.is_cancelled else ""
 
         cal_event = CalendarEvent(

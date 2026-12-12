@@ -553,3 +553,18 @@ test('the board has the same labelled navigation and section order for both pupi
     assert.ok(html.indexOf('messages-section') < html.indexOf('school-details'));
   }
 });
+test('uses school period zero and does not renumber the first regular lesson', () => {
+  const panel = new (createEnvironment())();
+  panel._hass = {config:{time_zone:'Europe/Bratislava'}, states:{}};
+  const period = (day,h,m,length,name,n) => ({...lesson(day,h,m,length,name),description:'EduPage Period: '+n});
+  panel._events = {
+    'calendar.b':[period('06','08','00',45,'ANJ',1), period('08','07','20',20,'THF',0), period('08','08','55',45,'SJL',2)],
+    'calendar.a':[period('06','08','00',45,'SJL',1), period('08','08','55',45,'MAT',2)],
+  };
+  const b = panel.schedule(student('b')), a = panel.schedule(student('a'));
+  assert.match(b, /class="period-head">0<span>07:20\u201307:40/);
+  assert.match(b, /class="period-head">1<span>08:00\u201308:45/);
+  assert.match(b, /class="period-head">2<span>08:55\u201309:40/);
+  assert.doesNotMatch(a, /class="period-head">0</);
+  assert.doesNotMatch(b, /EduPage Period/);
+});

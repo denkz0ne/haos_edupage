@@ -364,11 +364,25 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     // Each pupil has their own bell times. Group nearby starts (e.g. 11:45/11:50)
     // instead of mixing both schools into one set of columns.
     const starts = [...new Set(events.map((event) => event.minute))].sort((a, b) => a - b);
+    const numbersByTime = new Map();
+    for (const event of events) {
+      const match = String(event.description || '').match(/^EduPage Period: (\d+)\r?$/m);
+      if (!match) continue;
+      if (!numbersByTime.has(event.minute)) numbersByTime.set(event.minute, new Set());
+      numbersByTime.get(event.minute).add(Number(match[1]));
+    }
     const periods = [];
     for (const start of starts) {
       const previous = periods[periods.length - 1];
-      if (previous && start - previous.start <= 10) previous.starts.push(start);
-      else periods.push({ start, starts: [start] });
+      const numbers = numbersByTime.get(start) || new Set();
+      const differentPeriod = previous?.numbers.size && numbers.size &&
+        ![...numbers].some((number) => previous.numbers.has(number));
+      if (previous && start - previous.start <= 10 && !differentPeriod) {
+        previous.starts.push(start);
+        numbers.forEach((number) => previous.numbers.add(number));
+      } else {
+        periods.push({ start, starts: [start], numbers: new Set(numbers) });
+      }
     }
     periods.forEach((period) => {
       const group = events.filter((event) => period.starts.includes(event.minute));
@@ -423,7 +437,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
             homework ? `<span class="tag amber homework" title="${esc(homework.title)}">DÚ</span>` : '',
           ].join('');
           const rooms = [...new Set(same.map((event) => event.location).filter(Boolean))].join(', ');
-          const tooltip = same.map((event) => `${subject}\n${fmtTime(event.start, timeZone)}–${fmtTime(event.end, timeZone)}\n${plainText(String(event.description || '').replace(/^EduPage Subject ID: -?\d+$/m, '').trim())}`).join('\n\n');
+          const tooltip = same.map((event) => `${subject}\n${fmtTime(event.start, timeZone)}–${fmtTime(event.end, timeZone)}\n${plainText(String(event.description || '').replace(/^EduPage (?:Subject ID|Period): -?\d+\r?$/gm, '').trim())}`).join('\n\n');
           return `<div class="lesson ${cancelled ? 'cancelled' : ''}" title="${esc(tooltip)}"><abbr title="${esc(subject)}">${esc(subjectLabel(subject))}</abbr><small>${esc(rooms || (same.length > 1 ? `${same.length} skupiny` : ''))}</small>${flags ? `<span class="lesson-flags">${flags}</span>` : ''}</div>`;
         }).join('');
         cells += `<td colspan="${span}" class="${active ? 'active' : ''}">${lessons}</td>`;
@@ -431,7 +445,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       }
       return `<tr class="${day.key === today ? 'today' : ''}"><th scope="row" class="day-label ${day.key === today ? 'today' : ''}">${['Po', 'Ut', 'St', 'Št', 'Pi'][dayIndex]}<span>${day.day}. ${day.month}.</span></th>${cells}</tr>`;
     }).join('');
-    return `<div class="timetable-scroll" data-scroll-key="${esc(student.key)}"><table class="timetable" aria-label="Týždenný rozvrh: ${esc(student.name)}"><colgroup><col class="day-col">${periods.map(() => '<col>').join('')}</colgroup><thead><tr><th scope="col" aria-label="Deň"></th>${periods.map((period, i) => `<th scope="col" class="period-head">${i + 1}<span>${clock(period.start)}–${clock(period.end)}</span></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>${this._calendarErrors[id] ? `<p class="data-note error">${esc(this._calendarErrors[id])} Zobrazený je posledný načítaný rozvrh.</p>` : ''}`;
+    return `<div class="timetable-scroll" data-scroll-key="${esc(student.key)}"><table class="timetable" aria-label="Týždenný rozvrh: ${esc(student.name)}"><colgroup><col class="day-col">${periods.map(() => '<col>').join('')}</colgroup><thead><tr><th scope="col" aria-label="Deň"></th>${periods.map((period, i) => `<th scope="col" class="period-head">${period.numbers.size ? [...period.numbers].sort((a, b) => a - b).join('/') : numbersByTime.size ? '—' : i + 1}<span>${clock(period.start)}–${clock(period.end)}</span></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>${this._calendarErrors[id] ? `<p class="data-note error">${esc(this._calendarErrors[id])} Zobrazený je posledný načítaný rozvrh.</p>` : ''}`;
   }
 
   lessonWork(student, day, subject, lessons, timeline, timeZone) {
