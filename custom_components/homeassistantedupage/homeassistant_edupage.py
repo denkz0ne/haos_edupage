@@ -53,7 +53,7 @@ class Edupage:
                 raise EdupageSessionExpired(
                     "EduPage session expired; please re-authenticate."
                 )
-            _LOGGER.debug("EDUPAGE session loaded for %s@%s", username, subdomain)
+            _LOGGER.debug("EDUPAGE stored session loaded")
             return True
         except EdupageSessionExpired:
             # Our own expiration signal must pass through untouched so the
@@ -107,11 +107,7 @@ class Edupage:
 
     async def get_notifications(self):
         try:
-            notifications = await self.hass.async_add_executor_job(
-                self.api.get_notifications
-            )
-            _LOGGER.debug("EDUPAGE Notifications found %s", notifications)
-            return notifications
+            return await self.hass.async_add_executor_job(self.api.get_notifications)
         except Exception as e:  # noqa: BLE001
             raise UpdateFailed(
                 f"EDUPAGE error updating get_notifications() data from API: {e}"
@@ -170,10 +166,6 @@ class Edupage:
             timetable = await self.hass.async_add_executor_job(
                 self.api.get_timetable, edu_student, day
             )
-            if timetable is None:
-                _LOGGER.debug("EDUPAGE timetable is None for %s", day)
-            else:
-                _LOGGER.debug("EDUPAGE timetable_data for %s: %s", day, timetable)
             return timetable
         except Exception as e:  # noqa: BLE001
             _LOGGER.error(

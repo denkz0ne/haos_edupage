@@ -115,9 +115,12 @@ async def test_expired_session_during_refresh_starts_reauth(hass: HomeAssistant)
         reauth.assert_not_awaited()
 
         coordinator = hass.data[DOMAIN][entry.entry_id]
+        previous = coordinator.data
         await coordinator.async_request_refresh()
 
         reauth.assert_awaited_once()
+        assert not coordinator.last_update_success
+        assert coordinator.data is previous
     finally:
         if coordinator is not None:
             await coordinator.async_shutdown()

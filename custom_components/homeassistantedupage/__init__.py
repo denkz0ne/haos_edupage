@@ -5,13 +5,14 @@ from datetime import datetime, timedelta
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_USERNAME
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import (
     config_validation as cv,
     device_registry as dr,
     entity_registry as er,
 )
 import voluptuous as vol
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .homeassistant_edupage import Edupage, EdupageSessionExpired
 from .entity_helpers import student_device_info
@@ -327,8 +328,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
         return False
     except Exception as e:  # noqa: BLE001
-        _LOGGER.error("INIT session load failed: %s", e)
-        return False
+        raise ConfigEntryNotReady("Could not load stored EduPage session") from e
 
     fetch_lock = asyncio.Lock()
 
@@ -347,10 +347,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                         (s for s in students if s.person_id == student_id), None
                     )
                 if student is None:
-                    _LOGGER.error(
-                        "INIT No matching student found with ID: %s", student_id
-                    )
-                    return {"timetable": {}}
+                    raise UpdateFailed("Configured pupil was not found in EduPage")
 
                 student_name = student.name or stored_student_name or str(student.person_id)
 
@@ -366,10 +363,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 await entry.async_start_reauth(
                     hass, context={"title_placeholders": {"name": entry.title}}
                 )
-                return {}
+                raise
+            except UpdateFailed:
+                raise
             except Exception as e:  # noqa: BLE001
-                _LOGGER.error("INIT Failed: %s", e)
-                return {}
+                raise UpdateFailed("EduPage refresh failed") from e
 
     coordinator = DataUpdateCoordinator(
         hass,
@@ -388,9 +386,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _LOGGER.debug("INIT Coordinator successfully initialized")
     except Exception as e:  # noqa: BLE001
         _LOGGER.error("INIT Error during async_setup_entry: %s", e)
-        if entry.entry_id in hass.data[DOMAIN]:
-            del hass.data[DOMAIN][entry.entry_id]
-        return False
+        hass.data[DOMAIN].pop(entry.entry_id, None)
+        raise
 
     current_student = coordinator.data.get("student", {}) if coordinator.data else {}
     _async_group_config_entry_entities(

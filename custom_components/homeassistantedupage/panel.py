@@ -8,6 +8,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import voluptuous as vol
+from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import frontend, websocket_api
 from homeassistant.helpers import entity_registry as er
 
@@ -15,7 +16,7 @@ from .const import CONF_STUDENT_NAME, CONF_SUBDOMAIN, DOMAIN
 
 PANEL_URL = "edupage-school"
 PANEL_JS = "/homeassistantedupage/edupage-school-board-panel.js"
-PANEL_JS_VERSION = "2026.10.5"
+PANEL_JS_VERSION = "2026.12.1"
 _PANEL_DATA_KEY = "homeassistantedupage_school_board_panel"
 
 _PANEL_DATA_SCHEMA = {
@@ -83,8 +84,8 @@ def _student_entities(hass: Any, entry_id: str) -> dict[str, Any]:
     return entities
 
 
-def serialize_students(hass: Any) -> list[dict[str, Any]]:
-    """Return only the display data needed by the authenticated sidebar UI."""
+def serialize_students(hass: Any, user: Any) -> list[dict[str, Any]]:
+    """Return panel metadata only for pupils with entities readable by this user."""
 
     coordinators = hass.data.get(DOMAIN, {})
     students = []
@@ -92,6 +93,20 @@ def serialize_students(hass: Any) -> list[dict[str, Any]]:
         coordinator = coordinators.get(entry.entry_id)
         data = getattr(coordinator, "data", None) if coordinator else None
         if not data:
+            continue
+
+        mapping = _student_entities(hass, entry.entry_id)
+        can_read = user.permissions.check_entity
+        entities = {
+            key: entity_id if entity_id and can_read(entity_id, POLICY_READ) else None
+            for key, entity_id in mapping.items()
+            if key != "subjects"
+        }
+        entities["subjects"] = [
+            subject for subject in mapping["subjects"]
+            if can_read(subject["entity_id"], POLICY_READ)
+        ]
+        if not any(entities.values()):
             continue
 
         student = data.get("student") or {}
@@ -112,7 +127,7 @@ def serialize_students(hass: Any) -> list[dict[str, Any]]:
                 "school_domain": _school_domain(
                     entry.data.get(CONF_SUBDOMAIN)
                 ),
-                "entities": _student_entities(hass, entry.entry_id),
+                "entities": entities,
             }
         )
     return students
@@ -123,7 +138,7 @@ def serialize_students(hass: Any) -> list[dict[str, Any]]:
 async def websocket_get_panel_data(hass, connection, msg) -> None:
     """Return current student/entity mappings to an authenticated HA client."""
 
-    connection.send_result(msg["id"], {"students": serialize_students(hass)})
+    connection.send_result(msg["id"], {"students": serialize_students(hass, connection.user)})
 
 
 def _register_websocket(hass: Any) -> None:

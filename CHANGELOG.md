@@ -2,6 +2,12 @@
 
 Verzie tohto forku používajú formát `YYYY.MM.N`, kde `N` je poradové číslo vydania v danom mesiaci. Každá používateľsky viditeľná aktualizácia má zvýšiť verziu v `manifest.json` a pridať krátky záznam sem.
 
+## 2026.12.1
+
+- Aktualizovaná knižnica EduPage API na 0.15.0; overovanie a výber dieťaťa ďalej používajú podporované rozhranie knižnice.
+- Pri zlyhaní celého načítania už koordinátor nehlási falošný úspech s prázdnymi dátami.
+- Nástenka rešpektuje oprávnenia Home Assistanta pri výpise žiakov a ich entít.
+
 ## 2026.10.5
 
 - Označenia DÚ a SUPL priamo v bunke rozvrhu sú väčšie a majú tooltip s textom úlohy, správou o suplovaní a menom učiteľa z rozvrhu.
