@@ -454,3 +454,26 @@ test('bursts of HA entity updates render once per frame with the latest state', 
   frames[0]();
   assert.equal(renders, 1);
 });
+
+test('schoolwork rows use a full text column without reserving the checkbox track', () => {
+  const panel = new (createEnvironment())();
+  panel._hass = {config: {time_zone: 'Europe/Bratislava'}};
+  const item = student('a');
+  item.school_work = {fresh: true, items: [{kind:'hw', title:'Write exercise on page 12', date:'2026-10-10'}]};
+  assert.match(panel.schoolWork(item), /class="task task-source"/);
+  assert.match(source, /\.task-source\{grid-template-columns:minmax\(0,1fr\)\}/);
+});
+
+test('long descriptive grades get a wrapping row rather than the numeric badge', () => {
+  const panel = new (createEnvironment())();
+  panel._hass = {config: {time_zone: 'Europe/Bratislava'}, states: {
+    'sensor.grade': { attributes: { latest_grade: 'Active in class and participates', latest_grade_date: '2026-10-12' }},
+    'sensor.numeric': { attributes: { latest_grade: 1, latest_grade_date: '2026-10-11' }},
+  }};
+  const item = student('a');
+  item.entities.subjects = [{entity_id:'sensor.grade', name:'English'}, {entity_id:'sensor.numeric', name:'Math'}];
+  const html = panel.grades(item);
+  assert.match(html, /class="grade-row grade-row-text"[^>]*>.*class="grade-text">Active in class and participates/);
+  assert.match(html, /class="grade good">1</);
+  assert.match(source, /\.grade-row-text\{grid-template-columns:minmax\(0,1fr\) 42px\}/);
+});
