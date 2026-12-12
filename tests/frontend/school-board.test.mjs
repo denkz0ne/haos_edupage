@@ -58,7 +58,9 @@ test('slow calendar and todo do not block state-backed content or the other pupi
   assert.match(panel.shadowRoot.innerHTML, /Celé znenie správy zo školy/);
   assert.match(panel.shadowRoot.innerHTML, /Tomáš/);
   assert.match(panel.shadowRoot.innerHTML, /Načítavam rozvrh/);
+  panel.selectPupil('b');
   assert.match(panel.shadowRoot.innerHTML, /EduPage pre tento týždeň neposkytlo/);
+  panel.selectPupil('a');
   assert.equal(requests.filter((message) => message.domain === 'calendar').length, 4);
   assert.ok(requests.filter((message) => message.domain === 'calendar').every((message) => typeof message.target.entity_id === 'string'));
   finishCalendar(response('calendar.a', []));
@@ -437,7 +439,9 @@ test('only the currently running subject in a shared timetable cell gets the now
     lesson('06', 10, '00', 15, 'Dejepis'),
   ];
   const html = panel.schedule(pupil);
-  assert.equal((html.match(/class="tag now"/g) || []).length, 1);
+  const [desktop, mobile] = html.split('<div class="timetable-mobile"');
+  assert.equal((desktop.match(/class="tag now"/g) || []).length, 1);
+  assert.equal((mobile.match(/class="tag now"/g) || []).length, 1);
 });
 
 test('bursts of HA entity updates render once per frame with the latest state', () => {
@@ -497,8 +501,9 @@ test('student overview puts timetable and tasks before messages and collapses se
   const html = panel.studentCard(student('a'));
   assert.ok(html.indexOf('timetable-section') < html.indexOf('tasks-section'));
   assert.ok(html.indexOf('tasks-section') < html.indexOf('messages-section'));
-  assert.ok(html.indexOf('grades-section') < html.indexOf('messages-section'));
-  assert.match(html, /<details class="section school-details"/);
+  assert.ok(html.indexOf('grades-section') > html.indexOf('messages-section'));
+  assert.match(html, /<section class="section school-details"/);
+  assert.match(html, /<details class="detail-group"/);
 });
 test('school details show the actual new rows only for a readable and available pupil entity', () => {
   const panel = new (createEnvironment())();
@@ -567,4 +572,66 @@ test('uses school period zero and does not renumber the first regular lesson', (
   assert.match(b, /class="period-head">2<span>08:55\u201309:40/);
   assert.doesNotMatch(a, /class="period-head">0</);
   assert.doesNotMatch(b, /EduPage Period/);
+});
+test('mobile timetable shows one complete day and switches without horizontal navigation', () => {
+  const panel = new (createEnvironment())();
+  panel._hass = {config:{time_zone:'Europe/Bratislava'}, states:{}};
+  const item = student('a');
+  panel._events['calendar.a'] = [lesson('06','08','00',45,'Matematika'), lesson('07','09','00',45,'Hudobná výchova')];
+  let html = panel.schedule(item);
+  assert.match(html, /data-day="1" aria-pressed="true"/);
+  assert.match(html, /class="mobile-period".*Matematika/);
+  panel.selectTimetableDay(2);
+  html = panel.schedule(item);
+  assert.match(html, /data-day="2" aria-pressed="true"/);
+  assert.match(html, /class="mobile-period".*Hudobná výchova/);
+});
+
+test('one visible profile reuses the same two-column layout when the pupil changes', () => {
+  const panel = new (createEnvironment())();
+  panel._hass = {config:{time_zone:'Europe/Bratislava'}, states:{}};
+  panel._students = [student('a'),student('b')];
+  panel.render();
+  assert.match(panel.shadowRoot.innerHTML, /data-student="a"/);
+  assert.doesNotMatch(panel.shadowRoot.innerHTML, /data-student="b"/);
+  panel.selectPupil('b');
+  assert.match(panel.shadowRoot.innerHTML, /data-student="b"/);
+  assert.doesNotMatch(panel.shadowRoot.innerHTML, /data-student="a"/);
+});
+
+test('switching weeks ignores a late result for the old week', async () => {
+  const panel = new (createEnvironment())();
+  const a = student('a'); a.entities.assignments = null;
+  let resolveFirst;
+  const calls = [];
+  panel._students = [a];
+  panel._hass = {connection:{},config:{time_zone:'Europe/Bratislava'},states:{},callWS: (m) => {
+    calls.push(m.service_data.start_date_time);
+    return calls.length === 1 ? new Promise((resolve) => {resolveFirst = resolve;}) : Promise.resolve(response('calendar.a',[{summary:'New week'}]));
+  }};
+  const original = panel.loadCalendars();
+  await tick();
+  panel.changeWeek(1);
+  await tick();
+  resolveFirst(response('calendar.a',[{summary:'Old week'}]));
+  await original;
+  assert.equal(panel._events['calendar.a'][0].summary,'New week');
+  assert.equal(Date.parse(calls[1]) - Date.parse(calls[0]), 7 * 86400000);
+});
+
+test('readable praise and empty attendance do not misrepresent unavailable data', () => {
+  const panel = new (createEnvironment())();
+  const a = student('a');
+  Object.assign(a.entities,{text_assessments:'sensor.praise',arrival_history:'sensor.arrivals'});
+  panel._hass = {config:{time_zone:'Europe/Bratislava'},states:{
+    'sensor.praise':{state:'2',attributes:{items:[{text:'isactive'},{kind:'finishjob',text:'Good effort today'}]}},
+    'sensor.arrivals':{state:'0',attributes:{items:[]}},
+  }};
+  const html = panel.studentCard(a);
+  assert.match(html,/Aktívne sa zapája/);
+  assert.match(html,/Good effort today/);
+  assert.doesNotMatch(html,/isactive/);
+  assert.match(html,/Za toto obdobie nie sú záznamy/);
+  panel._hass.states['sensor.arrivals'].state = 'unavailable';
+  assert.match(panel.studentCard(a),/Tento zdroj údajov nie je dostupný/);
 });

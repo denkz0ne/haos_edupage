@@ -2,6 +2,13 @@
 
 Verzie tohto forku používajú formát `YYYY.MM.N`, kde `N` je poradové číslo vydania v danom mesiaci. Každá používateľsky viditeľná aktualizácia má zvýšiť verziu v `manifest.json` a pridať krátky záznam sem.
 
+## 2026.12.6
+
+- Focuses the school board on one pupil at a time: timetable and compact messages on the left, nearest assignments and expandable details on the right.
+- On narrow screens the timetable uses weekday buttons and a full-width day view without horizontal scrolling. The desktop week remains a table. Added week navigation.
+- Preserves EduPage's official period numbers, including period zero, without shifting the first regular lesson.
+- Uses readable labels for known commendation codes and distinguishes unavailable attendance data from an empty history.
+
 ## 2026.12.5
 
 - Consolidated release for upgrades directly from earlier versions. Keeps the timetable intact, compacts messages and fixes the rendering of long homework and textual grades.

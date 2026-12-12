@@ -35,6 +35,13 @@ const plainText = (value) => {
   template.innerHTML = text.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(?:p|div)>/gi, '\n');
   return template.content.textContent.trim();
 };
+const assessmentLabel = (record, labels) => {
+  const text = String(record.text || '').trim();
+  const kind = String(record.kind || '').trim();
+  if (text && !Object.hasOwn(labels, text) && text !== kind) return text;
+  return (Object.hasOwn(labels, text) ? labels[text] : null)
+    || (Object.hasOwn(labels, kind) ? labels[kind] : null) || 'Slovné hodnotenie';
+};
 const subjectLabel = (name) => ({
   'slovenský jazyk a literatúra': 'SJL', 'slovenský jazyk': 'SJ',
   'matematika': 'MAT', 'anglický jazyk': 'AJ', 'nemecký jazyk': 'NJ',
@@ -68,10 +75,10 @@ const localMidnightISO = (year, month, day, timeZone) => {
   const offset = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - sample.getTime();
   return new Date(wall - offset).toISOString();
 };
-const schoolWeek = (now, timeZone) => {
+const schoolWeek = (now, timeZone, offset = 0) => {
   const p = parts(now, timeZone);
   const monday = new Date(Date.UTC(p.year, p.month - 1, p.day));
-  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7) + 7 * offset);
   const days = Array.from({ length: 6 }, (_, i) => {
     const d = new Date(monday);
     d.setUTCDate(d.getUTCDate() + i);
@@ -132,6 +139,24 @@ const STYLES = `
   .source-detail{background:var(--soft)}
   @container (max-width:535px){.two-panels{grid-template-columns:minmax(0,1fr)}.school-details .extras{grid-template-columns:repeat(2,minmax(0,1fr))}}
   @media(max-width:1100px){.board{grid-template-columns:minmax(0,1fr)}}
+  .topbar{flex-wrap:wrap}.topbar .pupil-navigation{margin:0 0 0 auto;padding:3px;gap:3px;border-radius:9px;background:var(--soft)}
+  .topbar .pupil-link{background:transparent;overflow-wrap:anywhere;white-space:normal}.topbar .pupil-link[aria-pressed=true]{color:var(--accent);background:var(--surface);box-shadow:0 1px 3px #162b4626}
+  .board{display:block;width:100%;max-width:1450px;padding:18px;container-type:inline-size}
+  .student,.student:nth-child(even){display:grid;grid-template-columns:minmax(0,1.9fr) minmax(290px,1fr);grid-template-areas:"schedule tasks" "messages details";grid-template-rows:auto 1fr;align-items:start;gap:15px;background:transparent;border:0;border-radius:0;padding:0;container-type:normal}
+  .timetable-section{grid-area:schedule}.tasks-section{grid-area:tasks}.messages-section{grid-area:messages}.school-details{grid-area:details}
+  .stale-note{grid-column:1/-1;margin:0}.week-controls{display:flex;align-items:center;gap:6px;white-space:nowrap}.week-controls button{border:1px solid var(--line);border-radius:6px;background:var(--surface);min-width:28px;min-height:28px;padding:0 6px}
+  .timetable-mobile{display:none}.weekdays{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:8px 8px 5px}
+  .weekday{min-width:0;border:1px solid var(--line);border-radius:6px;background:var(--soft);padding:4px 1px;min-height:42px;font-weight:650}.weekday small{display:block;font-weight:400;font-size:10px}
+  .weekday[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--surface))}
+  .day-lessons{padding:3px 8px 8px}.mobile-period{display:grid;grid-template-columns:minmax(60px,auto) minmax(0,1fr);gap:8px;margin-top:3px;align-items:center;padding:4px 6px;background:var(--soft);border-radius:6px}
+  .mobile-period.active{outline:1px solid var(--accent)}.mobile-period-label{font-size:11px;color:var(--muted);white-space:nowrap}.mobile-period-label strong{display:block;color:var(--text);font-size:13px}
+  .mobile-period .lesson{display:flex;gap:4px 8px;align-items:center;flex-wrap:wrap;justify-content:flex-start;min-height:24px;height:auto;padding:2px 0}
+  .mobile-period .lesson abbr{text-align:left;font-size:14px}.mobile-period .lesson small{max-width:none}.mobile-period .lesson-flags{position:static}.mobile-period .lesson .tag{font-size:10px;padding:2px 4px}
+  .detail-group{border-bottom:1px solid var(--line)}.detail-group:last-child{border:0}.detail-group>summary{cursor:pointer;display:flex;align-items:center;gap:8px;padding:11px 12px;font-weight:600;list-style:none}
+  .detail-group>summary::after{content:'›';margin-left:auto;color:var(--muted)}.detail-group[open]>summary::after{content:'⌄'}.detail-group>summary svg{width:17px;height:17px;color:var(--accent)}
+  .detail-content{padding:0 10px 8px}.detail-content .metric{margin:4px 0}.detail-content .source-detail{margin:5px 0}.detail-content .term-values{margin:10px 0}.school-fact small{display:block;color:var(--muted)}
+  @container (max-width:790px){.student,.student:nth-child(even){grid-template-columns:minmax(0,1fr);grid-template-areas:"schedule" "tasks" "messages" "details"}.timetable-scroll{display:none}.timetable-mobile{display:block}}
+  @media(max-width:540px){.board{padding:9px}.topbar{gap:6px}.top-meta{display:none}.topbar .pupil-navigation{order:2;width:100%;margin:0}.pupil-link{flex:1}.topbar .top-actions{margin-left:auto;gap:5px}.page-title h1{font-size:16px}.page-title{gap:5px}}
   @media(prefers-reduced-motion:reduce){.spinner,.icon-button.busy svg{animation:none}}
 `;
 
@@ -140,6 +165,9 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     super();
     this.attachShadow({ mode: 'open' });
     this._generation = 0;
+    this._weekOffset = 0;
+    this._calendarRequest = 0;
+    this._dayIndex = null;
     this._students = [];
     this._events = {};
     this._todos = {};
@@ -174,6 +202,8 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     if (!value) { this._hass = value; return; }
     if (this._loaded && this._connection !== value.connection) {
       this._generation += 1;
+      this._weekOffset = 0;
+      this._dayIndex = null;
       this._loaded = false;
       this._mappingLoading = false;
       this._students = [];
@@ -272,7 +302,9 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     const generation = this._generation;
     const hass = this._hass;
     const cache = this.cache();
-    const week = schoolWeek(new Date(), hass.config.time_zone || 'UTC');
+    const request = ++this._calendarRequest;
+    const current = () => generation === this._generation && request === this._calendarRequest;
+    const week = schoolWeek(new Date(), hass.config.time_zone || 'UTC', this._weekOffset);
     const ids = [...new Set(this._students.flatMap((student) => [student.entities?.timetable, student.entities?.assignments]).filter(Boolean))];
     await Promise.allSettled(ids.map(async (id) => {
       const key = `calendar:${id}:${week.start}:${week.end}`;
@@ -293,11 +325,11 @@ class EduPageSchoolBoardPanel extends HTMLElement {
           if (!Array.isArray(items) && !Array.isArray(items?.events)) throw new Error('Home Assistant nevrátil údaje kalendára.');
           return Array.isArray(items) ? items : items.events;
         }, force, cache);
-        if (generation === this._generation) this._events[id] = data;
+        if (current()) this._events[id] = data;
       } catch (error) {
-        if (generation === this._generation) this._calendarErrors[id] = error?.message || 'Rozvrh sa nepodarilo načítať.';
+        if (current()) this._calendarErrors[id] = error?.message || 'Rozvrh sa nepodarilo načítať.';
       } finally {
-        if (generation === this._generation) {
+        if (current()) {
           this._pendingCalendars.delete(id);
           this.render();
         }
@@ -347,7 +379,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     const id = student.entities?.timetable;
     const timeZone = this._hass.config.time_zone || 'UTC';
     const now = new Date();
-    const week = schoolWeek(now, timeZone);
+    const week = schoolWeek(now, timeZone, this._weekOffset);
     const events = this.eventList(id).map((event) => {
       const start = eventDate(event.start);
       const end = eventDate(event.end);
@@ -391,6 +423,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     });
     const assignments = this.eventList(student.entities?.assignments);
     const today = dateKey(parts(now, timeZone));
+    const mobileRows = week.days.map(() => []);
     const rows = week.days.map((day, dayIndex) => {
       const dayEvents = events.filter((event) => event.day === day.key);
       let cells = '';
@@ -441,11 +474,16 @@ class EduPageSchoolBoardPanel extends HTMLElement {
           return `<div class="lesson ${cancelled ? 'cancelled' : ''}" title="${esc(tooltip)}"><abbr title="${esc(subject)}">${esc(subjectLabel(subject))}</abbr><small>${esc(rooms || (same.length > 1 ? `${same.length} skupiny` : ''))}</small>${flags ? `<span class="lesson-flags">${flags}</span>` : ''}</div>`;
         }).join('');
         cells += `<td colspan="${span}" class="${active ? 'active' : ''}">${lessons}</td>`;
+        const number = period.numbers.size ? [...period.numbers].sort((a,b) => a-b).join('/') : numbersByTime.size ? '—' : i + 1;
+        mobileRows[dayIndex].push(`<div class="mobile-period${active ? ' active' : ''}"><div class="mobile-period-label"><strong>${number === '—' ? 'Hodina' : number + '. hodina'}</strong>${clock(group[0].minute)}–${esc(fmtTime(new Date(Math.max(...group.map((entry) => entry.end))), timeZone))}</div><div>${lessons}</div></div>`);
         i += span;
       }
       return `<tr class="${day.key === today ? 'today' : ''}"><th scope="row" class="day-label ${day.key === today ? 'today' : ''}">${['Po', 'Ut', 'St', 'Št', 'Pi'][dayIndex]}<span>${day.day}. ${day.month}.</span></th>${cells}</tr>`;
     }).join('');
-    return `<div class="timetable-scroll" data-scroll-key="${esc(student.key)}"><table class="timetable" aria-label="Týždenný rozvrh: ${esc(student.name)}"><colgroup><col class="day-col">${periods.map(() => '<col>').join('')}</colgroup><thead><tr><th scope="col" aria-label="Deň"></th>${periods.map((period, i) => `<th scope="col" class="period-head">${period.numbers.size ? [...period.numbers].sort((a, b) => a - b).join('/') : numbersByTime.size ? '—' : i + 1}<span>${clock(period.start)}–${clock(period.end)}</span></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>${this._calendarErrors[id] ? `<p class="data-note error">${esc(this._calendarErrors[id])} Zobrazený je posledný načítaný rozvrh.</p>` : ''}`;
+    const dayIndex = this._dayIndex ?? Math.max(0, week.days.findIndex((date) => date.key === today));
+    const dayButtons = week.days.map((day, i) => `<button type="button" class="weekday" data-day="${i}" aria-pressed="${i === dayIndex}" aria-label="${['Pondelok','Utorok','Streda','Štvrtok','Piatok'][i]} ${day.day}. ${day.month}.">${['Po','Ut','St','Št','Pi'][i]}<small>${day.day}. ${day.month}.</small></button>`).join('');
+    const dayView = `<div class="timetable-mobile"><div class="weekdays" role="group" aria-label="Deň rozvrhu">${dayButtons}</div><div class="day-lessons">${mobileRows[dayIndex].join('') || '<p class="empty-state">Na tento deň nie sú v rozvrhu žiadne hodiny.</p>'}</div></div>`;
+    return `<div class="timetable-scroll" data-scroll-key="${esc(student.key)}"><table class="timetable" aria-label="Týždenný rozvrh: ${esc(student.name)}"><colgroup><col class="day-col">${periods.map(() => '<col>').join('')}</colgroup><thead><tr><th scope="col" aria-label="Deň"></th>${periods.map((period, i) => `<th scope="col" class="period-head">${period.numbers.size ? [...period.numbers].sort((a, b) => a - b).join('/') : numbersByTime.size ? '—' : i + 1}<span>${clock(period.start)}–${clock(period.end)}</span></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>${dayView}${this._calendarErrors[id] ? `<p class="data-note error">${esc(this._calendarErrors[id])} Zobrazený je posledný načítaný rozvrh.</p>` : ''}`;
   }
 
   lessonWork(student, day, subject, lessons, timeline, timeZone) {
@@ -480,7 +518,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     return `${rows.slice(0, limit).join('')}<details class="all-records" data-section="${esc(key)}"><summary>Ďalšie položky (${rows.length - limit})</summary>${rows.slice(limit).join('')}</details>`;
   }
 
-  messages(student) {
+  messages(student, limit = 10) {
     const events = attributes(this._hass, student.entities?.notifications).events || [];
     const items = (Array.isArray(events) ? events : []).filter((item) => (
       (item.text || item.description || item.title || item.name)
@@ -509,22 +547,25 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       const date = when ? `<time title="${esc(fmtDate(when, timeZone))} ${esc(fmtTime(when, timeZone))}">${esc(whenLabel)}</time>` : '<span></span>';
       return `<details class="message" data-section="${esc(`${student.key}:message:${id}`)}"><summary><span class="message-dot"></span><strong class="message-author">${esc(author || 'Správa zo školy')}</strong><span class="message-preview">${esc(clipped)}</span>${date}</summary><div class="message-text">${title && title !== text ? `<b class="message-title">${esc(title)}</b>` : ''}<p>${esc(text)}</p></div></details>`;
     });
-    return this.inlineRows(rows, `${student.key}:messages`, 10) || '<div class="empty-state">Žiadne posledné správy na zobrazenie.</div>';
+    return this.inlineRows(rows, `${student.key}:messages`, limit) || '<div class="empty-state">Žiadne posledné správy na zobrazenie.</div>';
   }
 
   schoolWork(student) {
     const work = student.school_work;
     if (!work) return '';
     const labels = {hw: 'Domáca úloha', exam: 'Písomka', test: 'Test', project: 'Projekt', other: 'Zadanie'};
-    const items = (work.items || []).filter((item) => item.title);
     const timeZone = this._hass.config.time_zone || 'UTC';
+    const today = dateKey(parts(new Date(), timeZone));
+    const priority = (item) => !item.date ? 1 : item.date < today ? 2 : 0;
+    const items = (work.items || []).filter((item) => item.title).sort((a, b) =>
+      priority(a) - priority(b) || (priority(a) === 0 ? a.date.localeCompare(b.date) : 0));
     const rows = items.map((item) => {
       const due = item.date ? fmtDate(`${item.date}T12:00:00`, timeZone) : 'Bez pevného termínu';
       return `<article class="task task-source"><div><div class="task-main"><strong>${esc(labels[item.kind] || labels.other)}${item.subject ? ` · ${esc(item.subject)}` : ''}</strong><time>${esc(due)}</time></div><div class="task-text">${esc(item.title)}</div></div></article>`;
     });
     const stale = work.fresh ? '' : '<p class="data-note" role="status">Zoznam z EduPage sa nepodarilo obnoviť.</p>';
     return rows.length
-      ? '<p class="data-note">Zadania priamo z EduPage (bez stavu splnenia)</p>' + this.inlineRows(rows, `${student.key}:school-work`, 4) + stale
+      ? this.inlineRows(rows, `${student.key}:school-work`, 3) + stale
       : stale;
   }
 
@@ -592,22 +633,25 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     const attrs = entity?.attributes;
     const available = !!attrs && !attrs.data_stale && entity.state !== 'unavailable' && (entity.state !== 'unknown' || !!attrs.as_of);
     const rows = available ? render(attrs, entity.state) : '';
-    return `<details class="section source-detail" data-section="${esc(student.key)}:${key}"><summary>${esc(label)}</summary><div class="section-body">${rows || '<div class="empty-state">Žiadne dostupné údaje.</div>'}</div></details>`;
+    return `<details class="section source-detail" data-section="${esc(student.key)}:${key}"><summary>${esc(label)}</summary><div class="section-body">${rows || (available ? '<div class="empty-state">Za toto obdobie nie sú záznamy.</div>' : '<div class="empty-state">Tento zdroj údajov nie je dostupný.</div>')}</div></details>`;
   }
 
-  additionalSchoolDetails(student) {
+  additionalSchoolDetails(student, group) {
     const item = (meta, body) => `<div class="school-fact"><small>${esc(meta)}</small><div>${esc(body)}</div></div>`;
     const monthDay = (day) => day ? day.split('-').reverse().join('.') : '';
-    return this.sourceDetails(student, 'attendance_totals', 'Absencia podľa EduPage', (a, state) =>
+    const assessments = {isactive:'Aktívne sa zapája', helpsclassmates:'Pomáha spolužiakom', workshard:'Pracuje usilovne', finishjob:'Dokončuje úlohy', goodcooperation:'Dobre spolupracuje', diligent:'Je usilovný/á'};
+    const attendance = () => this.sourceDetails(student, 'attendance_totals', 'Absencia podľa EduPage', (a, state) =>
       item(a.as_of ? 'Stav k ' + monthDay(a.as_of) : '', [
         'Vymeškané hodiny: ' + (state === 'unknown' ? '—' : state), 'Ospravedlnené: ' + (a.excused_lessons ?? '—'),
         'Neospravedlnené: ' + (a.unexcused_lessons ?? '—'),
       ].join(' · '))
     ) + this.sourceDetails(student, 'arrival_history', 'Príchody a odchody za 30 dní', (a) =>
       (a.items || []).map((r) => item(monthDay(r.date), 'Príchod ' + (r.arrival ?? '—') + ' · Odchod ' + (r.departure ?? '—'))).join('')
-    ) + this.sourceDetails(student, 'text_assessments', 'Pochvaly a slovné hodnotenia', (a) =>
-      (a.items || []).map((r) => item([monthDay(r.date), r.subject].filter(Boolean).join(' · '), r.text || r.kind || 'Slovné hodnotenie')).join('')
     );
+    const grades = () => this.sourceDetails(student, 'text_assessments', 'Pochvaly a slovné hodnotenia', (a) =>
+      (a.items || []).map((r) => item([monthDay(r.date), r.subject].filter(Boolean).join(' · '), assessmentLabel(r, assessments))).join('')
+    );
+    return group === 'grades' ? grades() : attendance();
   }
 
 
@@ -683,38 +727,68 @@ class EduPageSchoolBoardPanel extends HTMLElement {
 
   studentCard(student) {
     const timeZone = this._hass.config.time_zone || 'UTC';
-    const days = schoolWeek(new Date(), timeZone).days;
-    const chips = [['open_homework', 'nesplnené DÚ', 'homework'], ['upcoming_exams', 'písomky', 'exam'], ['timetable_changes', 'zmeny', 'change']].map(([key, label, kind]) => {
-      const value = Number(textState(this._hass, student.entities?.[key], '0'));
-      const text = key === 'upcoming_exams' ? (value === 1 ? 'písomka' : value < 5 ? 'písomky' : 'písomiek') : key === 'timetable_changes' ? (value === 1 ? 'zmena' : value < 5 ? 'zmeny' : 'zmien') : value === 1 ? 'nesplnená DÚ' : label;
-      return value > 0 ? `<span class="summary-chip ${kind}"><strong>${value}</strong><span>${text}</span></span>` : '';
-    }).join('');
-    const sectionHead = (name, glyph, suffix = '') => `<div class="section-head"><h3>${icon(glyph)}${name}</h3>${suffix ? `<small>${suffix}</small>` : ''}</div>`;
-    const className = (student.class_names || [])[0];
-    const studentIds = Object.values(student.entities || {}).flatMap((value) => Array.isArray(value) ? value.map((subject) => subject.entity_id) : [value]).filter(Boolean);
-    const stale = studentIds.some((id) => attributes(this._hass, id).data_stale);
+    const days = schoolWeek(new Date(), timeZone, this._weekOffset).days;
+    const week = `<div class="week-controls"><button type="button" data-week="-1" aria-label="Predošlý týždeň">‹</button><small>${days[0].day}. ${days[0].month}. – ${days[4].day}. ${days[4].month}.</small><button type="button" data-week="1" aria-label="Ďalší týždeň">›</button></div>`;
+    const sectionHead = (name, glyph, action = '') => `<div class="section-head"><h3>${icon(glyph)}${name}</h3>${action}</div>`;
+    const major = ['timetable', 'assignments', 'todo', 'notifications'];
+    const stale = major.some((key) => attributes(this._hass, student.entities?.[key]).data_stale) ||
+      (student.entities?.subjects || []).some((subject) => attributes(this._hass, subject.entity_id).data_stale);
     const assignmentId = student.entities?.assignments;
-    const assignmentNote = student.school_work?.fresh ? '' : this._calendarErrors[assignmentId]
-      ? `<p class="data-note error" role="status">Označenia DÚ a písomiek sa nepodarilo načítať. ${esc(this._calendarErrors[assignmentId])}</p>`
-      : assignmentId && this._events[assignmentId] === undefined && this._pendingCalendars.has(assignmentId)
-        ? '<p class="data-note" role="status"><i class="spinner"></i>Načítavam označenia DÚ a písomiek…</p>' : '';
-    return `<article class="student" data-student="${esc(student.key)}" tabindex="-1" aria-label="${esc(student.name)}"><header class="student-head"><div class="student-id"><h2>${esc(student.name)}</h2>${className ? `<p>${esc(className)}</p>` : ''}<div class="school-domain">${esc(student.school_domain || 'EduPage')}</div></div><div class="summary-chips">${chips}</div></header>
-      ${stale ? '<div class="data-note">Niektoré údaje sú z posledného úspešného načítania.</div>' : ''}
-      <section class="section timetable-section">${sectionHead('Rozvrh hodín', 'calendar', `${days[0].day}. ${days[0].month}. – ${days[4].day}. ${days[4].month}.`)}${this.schedule(student)}${assignmentNote}</section>
-      <div class="two-panels"><section class="section tasks-section">${sectionHead('Úlohy', 'tasks')}<div class="section-body">${this.taskOverview(student)}</div></section><section class="section grades-section">${sectionHead('Známky', 'grades')}<div class="section-body">${this.grades(student)}</div></section></div>
-      <section class="section messages-section">${sectionHead('Posledné správy', 'mail')}<div class="section-body">${this.messages(student)}</div></section>
-      <details class="section school-details" data-section="${esc(student.key)}:school-details"><summary>Školské detaily</summary><div class="extras">${this.metric(student, 'timetable_changes', 'Suplovanie / zmeny', 'swap')}${this.metric(student, 'next_ringing', 'Najbližšie zvonenie', 'clock')}${this.metric(student, 'missing_teachers', 'Chýbajúci učitelia', 'people')}${this.attendance(student)}${this.metric(student, 'lesson_attendance', 'Záznamy absencie za 30 dní', 'calendar')}${this.metric(student, 'school_work_entity', 'Zadania z EduPage', 'tasks')}<div class="metric">${icon('chart')}<div class="metric-content"><div class="metric-label">Priemer známok</div><div class="term-values"><strong>${esc(textState(this._hass, student.entities?.term_first))}<small>1. polrok</small></strong><strong>${esc(textState(this._hass, student.entities?.term_second))}<small>2. polrok</small></strong></div></div></div></div>${this.additionalSchoolDetails(student)}</details></article>`;
+    const assignmentNote = !student.school_work?.fresh && this._calendarErrors[assignmentId]
+      ? `<p class="data-note error" role="status">Označenia DÚ a písomiek sa nepodarilo načítať. ${esc(this._calendarErrors[assignmentId])}</p>` : '';
+    const detail = (key, title, glyph, body) => `<details class="detail-group" data-section="${esc(student.key)}:${key}"><summary>${icon(glyph)}<span>${title}</span></summary><div class="detail-content">${body}</div></details>`;
+    const term = `<div class="term-values"><strong>${esc(textState(this._hass, student.entities?.term_first))}<small>1. polrok</small></strong><strong>${esc(textState(this._hass, student.entities?.term_second))}<small>2. polrok</small></strong></div>`;
+    return `<article class="student" data-student="${esc(student.key)}" aria-label="${esc(student.name)}">
+      ${stale ? '<p class="data-note stale-note">Niektoré údaje sú z posledného úspešného načítania.</p>' : ''}
+      <section class="section timetable-section">${sectionHead('Rozvrh hodín','calendar',week)}${this.schedule(student)}${assignmentNote}</section>
+      <section class="section tasks-section">${sectionHead('Najbližšie úlohy','tasks')}<div class="section-body">${this.taskOverview(student)}</div></section>
+      <section class="section messages-section">${sectionHead('Posledné správy','mail')}<div class="section-body">${this.messages(student, 3)}</div></section>
+      <section class="section school-details">${sectionHead('Školské detaily','people')}
+        ${detail('grades','Známky a hodnotenia','grades', `<div class="grades-section">${this.grades(student)}${term}${this.additionalSchoolDetails(student,'grades')}</div>`)}
+        ${detail('presence','Dochádzka','clock', this.attendance(student) + this.metric(student,'lesson_attendance','Záznamy absencie za 30 dní (nie hodiny)','calendar') + this.additionalSchoolDetails(student,'attendance'))}
+        ${detail('changes','Suplovanie a zvonenie','swap', this.metric(student,'timetable_changes','Suplovanie / zmeny','swap') + this.metric(student,'next_ringing','Najbližšie zvonenie','clock') + this.metric(student,'missing_teachers','Chýbajúci učitelia','people'))}
+      </section>
+    </article>`;
+  }
+
+  selectedStudent() {
+    return this._students.find((student) => student.key === this.cache().selectedPupil) || this._students[0];
+  }
+
+  selectPupil(key) {
+    if (!this._students.some((student) => student.key === key)) return;
+    this.cache().selectedPupil = key;
+    this.render();
+  }
+
+  selectTimetableDay(day) {
+    if (!Number.isInteger(day) || day < 0 || day > 4) return;
+    this._dayIndex = day;
+    this.render();
+  }
+
+  changeWeek(delta) {
+    if (delta !== 1 && delta !== -1) return;
+    this._weekOffset += delta;
+    this._dayIndex = 0;
+    this._events = {};
+    this._calendarErrors = {};
+    this._pendingCalendars = new Set();
+    this.loadCalendars();
   }
 
   pupilNavigation() {
-    return this._students.length < 2 ? '' : `<nav class="pupil-navigation" aria-label="Prejsť na profil">${this._students.map((student) =>
-      `<button type="button" class="pupil-link" data-pupil="${esc(student.key)}">${esc(student.name)}</button>`).join('')}</nav>`;
+    const selected = this.selectedStudent();
+    if (!selected) return '';
+    if (this._students.length === 1) return `<span class="pupil-name">${esc(selected.name)}</span>`;
+    return `<nav class="pupil-navigation" aria-label="Prejsť na profil">${this._students.map((student) =>
+      `<button type="button" class="pupil-link" data-pupil="${esc(student.key)}" aria-pressed="${student === selected}">${esc(student.name)}</button>`).join('')}</nav>`;
   }
 
   taskOverview(student) {
     const direct = this.schoolWork(student);
     const tracked = this.todos(student);
-    return student.school_work?.items?.length && student.entities?.todo
+    return student.school_work?.items?.length && student.entities?.todo && !student.school_work.items.some((item) => item.title && item.kind === 'hw')
       ? direct + `<details class="all-records tracked-tasks" data-section="${esc(student.key)}:tracked"><summary>Stav splnenia úloh</summary>${tracked}</details>`
       : direct + tracked;
   }
@@ -727,6 +801,8 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     const focused = this.shadowRoot.activeElement;
     const focusedAction = focused?.dataset?.action;
     const focusedPupil = focused?.dataset?.pupil;
+    const focusedDay = focused?.dataset?.day;
+    const focusedWeek = focused?.dataset?.week;
     const focusedSection = focused?.tagName === 'SUMMARY' ? focused.parentElement.dataset.section : null;
     const scrolls = new Map([...this.shadowRoot.querySelectorAll('[data-scroll-key]')].map((element) => [element.dataset.scrollKey, element.scrollLeft]));
     const open = new Set([...this.shadowRoot.querySelectorAll('details[open]')].map((detail) => detail.dataset.section));
@@ -734,8 +810,9 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     const cache = this.cache();
     const failed = this._error || Object.values(this._calendarErrors).some(Boolean) || Object.values(this._todoErrors).some(Boolean);
     const status = busy ? 'Načítavam údaje…' : failed ? 'Niektoré údaje sa nenačítali' : cache.mappingAt ? `Panel obnovený ${fmtTime(cache.mappingAt, this._timeZone || 'UTC')}` : '';
-    const content = this._students.length ? this._students.map((student) => this.studentCard(student)).join('') : `<div class="board-notice" role="status">${this._error ? esc(this._error) : this._mappingLoading ? '<i class="spinner"></i>Načítavam účty EduPage…' : 'Nie je načítaný žiadny účet EduPage. Skontrolujte integráciu v Nastaveniach → Zariadenia a služby.'}</div>`;
-    this.shadowRoot.innerHTML = `<style>${STYLES}</style><header class="topbar"><div class="page-title">${this._narrow ? `<button class="icon-button" data-action="menu" aria-label="Otvoriť navigáciu Home Assistanta">${icon('menu')}</button>` : ''}<h1>Školská nástenka</h1></div><div class="top-actions"><div class="top-meta"><time>${esc(fmtDate(new Date(), this._timeZone || 'UTC', { weekday: 'long', day: 'numeric', month: 'long' }))}</time><span role="status">${esc(status)}</span></div><button class="icon-button menu-button" data-action="canteen" aria-label="Otvoriť jedálny lístok" title="Jedálny lístok">${icon('food')}<span>Jedálny lístok</span></button><button class="icon-button ${busy ? 'busy' : ''}" data-action="refresh" aria-label="Obnoviť údaje" title="Obnoviť údaje" ${busy ? 'disabled' : ''}>${icon('refresh')}</button></div></header>${this.pupilNavigation()}<main class="board ${this._students.length === 1 ? 'single' : ''}">${this._error && this._students.length ? `<div class="board-notice error">${esc(this._error)}</div>` : ''}${content}</main>${this.canteenModal()}`;
+    const selected = this.selectedStudent();
+    const content = selected ? this.studentCard(selected) : `<div class="board-notice" role="status">${this._error ? esc(this._error) : this._mappingLoading ? '<i class="spinner"></i>Načítavam účty EduPage…' : 'Nie je načítaný žiadny účet EduPage. Skontrolujte integráciu v Nastaveniach → Zariadenia a služby.'}</div>`;
+    this.shadowRoot.innerHTML = `<style>${STYLES}</style><header class="topbar"><div class="page-title">${this._narrow ? `<button class="icon-button" data-action="menu" aria-label="Otvoriť navigáciu Home Assistanta">${icon('menu')}</button>` : ''}<h1>Školská nástenka</h1></div>${this.pupilNavigation()}<div class="top-actions"><div class="top-meta"><time>${esc(fmtDate(new Date(), this._timeZone || 'UTC', { weekday: 'long', day: 'numeric', month: 'long' }))}</time><span role="status">${esc(status)}</span></div><button class="icon-button menu-button" data-action="canteen" aria-label="Otvoriť jedálny lístok" title="Jedálny lístok">${icon('food')}<span>Jedálny lístok</span></button><button class="icon-button ${busy ? 'busy' : ''}" data-action="refresh" aria-label="Obnoviť údaje" title="Obnoviť údaje" ${busy ? 'disabled' : ''}>${icon('refresh')}</button></div></header><main class="board">${this._error && this._students.length ? `<div class="board-notice error">${esc(this._error)}</div>` : ''}${content}</main>${this.canteenModal()}`;
     this.shadowRoot.querySelectorAll('details').forEach((detail) => {
       detail.open = open.has(detail.dataset.section);
       if (focusedSection === detail.dataset.section) detail.querySelector('summary')?.focus({ preventScroll: true });
@@ -744,12 +821,15 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     if (focusedAction) this.shadowRoot.querySelector(`[data-action="${focusedAction}"]`)?.focus({ preventScroll: true });
     this.shadowRoot.querySelectorAll('[data-pupil]').forEach((link) => {
       if (focusedPupil === link.dataset.pupil) link.focus({ preventScroll: true });
-      link.addEventListener('click', () => {
-        const profile = [...this.shadowRoot.querySelectorAll('[data-student]')]
-          .find((element) => element.dataset.student === link.dataset.pupil);
-        profile?.focus({ preventScroll: true });
-        profile?.scrollIntoView({ block: 'start' });
-      });
+      link.addEventListener('click', () => this.selectPupil(link.dataset.pupil));
+    });
+    this.shadowRoot.querySelectorAll('[data-day]').forEach((button) => {
+      if (focusedDay === button.dataset.day) button.focus({ preventScroll: true });
+      button.addEventListener('click', () => this.selectTimetableDay(Number(button.dataset.day)));
+    });
+    this.shadowRoot.querySelectorAll('[data-week]').forEach((button) => {
+      if (focusedWeek === button.dataset.week) button.focus({ preventScroll: true });
+      button.addEventListener('click', () => this.changeWeek(Number(button.dataset.week)));
     });
     this.shadowRoot.querySelector('[data-action="refresh"]')?.addEventListener('click', () => this.load(true));
     this.shadowRoot.querySelector('[data-action="canteen"]')?.addEventListener('click', () => { this._menuOpen = true; this.render(); this.loadCanteen(); });
