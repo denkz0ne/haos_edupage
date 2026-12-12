@@ -172,6 +172,10 @@ async def async_setup_entry(
         )
     )
     sensors.append(EduPageAttendanceSensor(coordinator, student_id, student_name))
+    sensors.extend(
+        EduPageOverviewSensor(coordinator, student_id, student_name, data_key)
+        for data_key in ("school_work", "lesson_attendance")
+    )
     sensors.append(
         EduPageSubstitutionSensor(
             coordinator, student_id, student_name, "timetable_changes"
@@ -684,6 +688,47 @@ class EduPageNotificationSensor(StateRestoringSensor):
             if subject.subject_id == subject_id:
                 return subject.name
         return None
+
+
+class EduPageOverviewSensor(CoordinatorEntity, SensorEntity):
+    """Provide structured, bounded EduPage data as a native entity."""
+
+    _unrecorded_attributes = frozenset({"items", "recent_records"})
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, coordinator, student_id, student_name, data_key):
+        super().__init__(coordinator)
+        self._data_key = data_key
+        work = data_key == "school_work"
+        label = "Zadania z EduPage" if work else "Záznamy absencie za 30 dní"
+        self._attr_icon = "mdi:clipboard-text-outline" if work else "mdi:calendar-account-outline"
+        self._attr_name = compact_entity_name(student_name, label)
+        self._attr_unique_id = f"edupage_overview_{data_key}_{student_id}"
+        self._attr_device_info = student_device_info(student_id, student_name)
+
+    @property
+    def available(self):
+        return self._data_key in (self.coordinator.data or {}) and _section_fresh(
+            self.coordinator, self._data_key
+        )
+
+    @property
+    def native_value(self):
+        value = (self.coordinator.data or {}).get(self._data_key)
+        if value is None:
+            return None
+        if self._data_key == "school_work":
+            return len(value)
+        return value["absent_records"]
+
+    @property
+    def extra_state_attributes(self):
+        value = (self.coordinator.data or {}).get(self._data_key)
+        if value is None:
+            return {"data_stale": True}
+        if self._data_key == "school_work":
+            return {"data_stale": not self.available, "items": value[:20]}
+        return {"data_stale": not self.available, **value}
 
 
 class EduPageAttendanceSensor(CoordinatorEntity, SensorEntity):

@@ -109,6 +109,15 @@ const STYLES = `
   @media(max-width:1200px){.extras{grid-template-columns:repeat(2,minmax(0,1fr))}.message{grid-template-columns:7px 93px minmax(0,1fr) 62px}.message time{font-size:10px}}
   @media(max-width:980px){.board{grid-template-columns:minmax(0,1fr);padding:10px;gap:12px}.student-head{min-height:64px}.student-id h2{font-size:23px}}
   @media(max-width:540px){.topbar{padding:8px 10px;min-height:54px}.message{grid-template-columns:7px minmax(0,1fr) auto}.message .message-text{grid-column:2/-1;grid-row:2}.message time{font-size:11px}.page-title h1{font-size:19px}.top-meta time{font-size:12px}.top-meta span{display:none}.board{padding:8px}.student{padding:6px;gap:7px}.student-head{flex-wrap:wrap;padding:6px}.summary-chips{justify-content:flex-start}.summary-chip{padding:5px 7px}.student-id h2{font-size:23px}.two-panels{grid-template-columns:minmax(0,1fr)}.section-head h3{font-size:17px}.extras{gap:6px}.metric{padding:8px}.metric-label{font-size:12px}.timetable-scroll{padding:3px}.schedule-empty{min-height:180px}}
+  details.message{display:block;padding:0}
+  .message>summary{display:grid;grid-template-columns:7px minmax(60px,112px) minmax(0,1fr) 64px;gap:8px;align-items:baseline;cursor:pointer;padding:5px 0;list-style:none}
+  .message>summary::-webkit-details-marker{display:none}
+  .message>summary:focus-visible,.school-details>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  .message-preview{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+  .message[open] .message-text{padding:2px 6px 10px 15px}
+  .school-details>summary{cursor:pointer;padding:8px 11px;font-size:14px;font-weight:600}
+  .school-details[open]>summary{border-bottom:1px solid var(--line)}
+  @media(max-width:540px){.message>summary{grid-template-columns:7px minmax(0,1fr) auto;gap:3px 7px}.message-preview{grid-column:2/-1;grid-row:2}.message>summary time{grid-column:3;grid-row:1}}
   @media(prefers-reduced-motion:reduce){.spinner,.icon-button.busy svg{animation:none}}
 `;
 
@@ -433,14 +442,18 @@ class EduPageSchoolBoardPanel extends HTMLElement {
         return aId.localeCompare(bId, undefined, { numeric: true }) || a.index - b.index;
       }).map(({ item }) => item);
     const timeZone = this._hass.config.time_zone || 'UTC';
-    const rows = items.map((item) => {
+    const rows = items.map((item, index) => {
       const text = plainText(item.text || item.description || item.title || item.name);
       const title = plainText(item.title);
       const author = typeof (item.author || item.from) === 'object' ? (item.author || item.from).name : item.author || item.from;
       const when = item.timestamp || item.date;
       const whenDate = eventDate(when);
       const whenLabel = !Number.isNaN(whenDate.getTime()) && dateKey(parts(whenDate, timeZone)) === dateKey(parts(new Date(), timeZone)) ? fmtTime(when, timeZone) : fmtDate(when, timeZone);
-      return `<article class="message"><span class="message-dot"></span><strong class="message-author">${esc(author || 'Správa zo školy')}</strong><div class="message-text">${title && title !== text ? `<b class="message-title">${esc(title)}</b>` : ''}<p>${esc(text)}</p></div>${when ? `<time title="${esc(fmtDate(when, timeZone))} ${esc(fmtTime(when, timeZone))}">${esc(whenLabel)}</time>` : '<span></span>'}</article>`;
+      const preview = (title || text).replace(/\s+/g, ' ').trim();
+      const clipped = preview.length > 105 ? preview.slice(0, 105).trimEnd() + '…' : preview;
+      const id = item.id ?? item.event_id ?? `${when || ''}-${index}`;
+      const date = when ? `<time title="${esc(fmtDate(when, timeZone))} ${esc(fmtTime(when, timeZone))}">${esc(whenLabel)}</time>` : '<span></span>';
+      return `<details class="message" data-section="${esc(`${student.key}:message:${id}`)}"><summary><span class="message-dot"></span><strong class="message-author">${esc(author || 'Správa zo školy')}</strong><span class="message-preview">${esc(clipped)}</span>${date}</summary><div class="message-text">${title && title !== text ? `<b class="message-title">${esc(title)}</b>` : ''}<p>${esc(text)}</p></div></details>`;
     });
     return this.inlineRows(rows, `${student.key}:messages`, 10) || '<div class="empty-state">Žiadne posledné správy na zobrazenie.</div>';
   }
@@ -607,9 +620,9 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     return `<article class="student" aria-label="${esc(student.name)}"><header class="student-head"><div class="student-id"><h2>${esc(student.name)}</h2>${className ? `<p>${esc(className)}</p>` : ''}<div class="school-domain">${esc(student.school_domain || 'EduPage')}</div></div><div class="summary-chips">${chips}</div></header>
       ${stale ? '<div class="data-note">Niektoré údaje sú z posledného úspešného načítania.</div>' : ''}
       <section class="section timetable-section">${sectionHead('Rozvrh hodín', 'calendar', `${days[0].day}. ${days[0].month}. – ${days[4].day}. ${days[4].month}.`)}${this.schedule(student)}${assignmentNote}</section>
-      <section class="section messages-section">${sectionHead('Posledné správy', 'mail')}<div class="section-body">${this.messages(student)}</div></section>
       <div class="two-panels"><section class="section tasks-section">${sectionHead('Úlohy', 'tasks')}<div class="section-body">${this.schoolWork(student)}${this.todos(student)}</div></section><section class="section grades-section">${sectionHead('Známky', 'grades')}<div class="section-body">${this.grades(student)}</div></section></div>
-      <div class="extras">${this.metric(student, 'timetable_changes', 'Suplovanie / zmeny', 'swap')}${this.metric(student, 'next_ringing', 'Najbližšie zvonenie', 'clock')}${this.metric(student, 'missing_teachers', 'Chýbajúci učitelia', 'people')}${this.attendance(student)}<div class="metric">${icon('chart')}<div class="metric-content"><div class="metric-label">Priemer známok</div><div class="term-values"><strong>${esc(textState(this._hass, student.entities?.term_first))}<small>1. polrok</small></strong><strong>${esc(textState(this._hass, student.entities?.term_second))}<small>2. polrok</small></strong></div></div></div></div></article>`;
+      <section class="section messages-section">${sectionHead('Posledné správy', 'mail')}<div class="section-body">${this.messages(student)}</div></section>
+      <details class="section school-details" data-section="${esc(student.key)}:school-details"><summary>Školské detaily</summary><div class="extras">${this.metric(student, 'timetable_changes', 'Suplovanie / zmeny', 'swap')}${this.metric(student, 'next_ringing', 'Najbližšie zvonenie', 'clock')}${this.metric(student, 'missing_teachers', 'Chýbajúci učitelia', 'people')}${this.attendance(student)}${this.metric(student, 'lesson_attendance', 'Záznamy absencie za 30 dní', 'calendar')}${this.metric(student, 'school_work_entity', 'Zadania z EduPage', 'tasks')}<div class="metric">${icon('chart')}<div class="metric-content"><div class="metric-label">Priemer známok</div><div class="term-values"><strong>${esc(textState(this._hass, student.entities?.term_first))}<small>1. polrok</small></strong><strong>${esc(textState(this._hass, student.entities?.term_second))}<small>2. polrok</small></strong></div></div></div></div></details></article>`;
   }
 
   render() {

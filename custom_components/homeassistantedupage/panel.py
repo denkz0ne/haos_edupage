@@ -16,7 +16,7 @@ from .const import CONF_STUDENT_NAME, CONF_SUBDOMAIN, DOMAIN
 
 PANEL_URL = "edupage-school"
 PANEL_JS = "/homeassistantedupage/edupage-school-board-panel.js"
-PANEL_JS_VERSION = "2026.12.3"
+PANEL_JS_VERSION = "2026.12.4"
 _PANEL_DATA_KEY = "homeassistantedupage_school_board_panel"
 
 _PANEL_DATA_SCHEMA = {
@@ -30,6 +30,8 @@ _ENTITY_PREFIXES = {
     "todo": "edupage_homework_",
     "notifications": "edupage_notification_",
     "attendance": "edupage_attendance_",
+    "lesson_attendance": "edupage_overview_lesson_attendance_",
+    "school_work_entity": "edupage_overview_school_work_",
     "events": "edupage_events_",
     "open_homework": "edupage_open_homework_",
     "overdue_homework": "edupage_overdue_homework_",

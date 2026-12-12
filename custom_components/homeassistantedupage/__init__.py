@@ -18,6 +18,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .homeassistant_edupage import Edupage, EdupageSessionExpired
 from .entity_helpers import student_device_info
+from .overview_data import summarize_attendance
 from edupage_api.lunches import MealType
 from edupage_api.grades import Term
 from .const import (
@@ -396,6 +397,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     _LOGGER.warning("EduPage school-work page unavailable (%s)", type(error).__name__)
                     result.setdefault("data_ok", {})["school_work"] = False
                 result["school_work"] = last_school_work
+                try:
+                    attendance = await edupage.get_lesson_attendance(student_id)
+                    result["lesson_attendance"] = summarize_attendance(attendance, today)
+                    result["data_ok"]["lesson_attendance"] = True
+                except Exception as error:  # noqa: BLE001
+                    # An unsupported school/account must not appear to have zero absences.
+                    _LOGGER.debug("EduPage lesson attendance unavailable (%s)", type(error).__name__)
+                    result["data_ok"]["lesson_attendance"] = False
                 return result
 
             except EdupageSessionExpired as e:

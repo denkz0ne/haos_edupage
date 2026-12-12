@@ -477,3 +477,26 @@ test('long descriptive grades get a wrapping row rather than the numeric badge',
   assert.match(html, /class="grade good">1</);
   assert.match(source, /\.grade-row-text\{grid-template-columns:minmax\(0,1fr\) 42px\}/);
 });
+
+test('long school messages start as compact summaries but the whole body is expandable', () => {
+  const panel = new (createEnvironment())();
+  const lengthy = 'Intro ' + 'continued text '.repeat(24) + 'Full ending.';
+  panel._hass = {config:{time_zone:'Europe/Bratislava'}, states:{
+    'sensor.a_messages': {attributes:{events:[{id:7,type:'sprava',text:lengthy,author:'Example teacher'}]}},
+  }};
+  const html = panel.messages(student('a'));
+  assert.match(html, /<details class="message[^"]*" data-section="a:message:7">/);
+  const summary = html.match(/<summary>(.*?)<\/summary>/s)[1];
+  assert.doesNotMatch(summary, /Full ending/);
+  assert.match(html, /Full ending/);
+});
+
+test('student overview puts timetable and tasks before messages and collapses secondary details', () => {
+  const panel = new (createEnvironment())();
+  panel._hass = {config:{time_zone:'Europe/Bratislava'},states:{}};
+  const html = panel.studentCard(student('a'));
+  assert.ok(html.indexOf('timetable-section') < html.indexOf('tasks-section'));
+  assert.ok(html.indexOf('tasks-section') < html.indexOf('messages-section'));
+  assert.ok(html.indexOf('grades-section') < html.indexOf('messages-section'));
+  assert.match(html, /<details class="section school-details"/);
+});

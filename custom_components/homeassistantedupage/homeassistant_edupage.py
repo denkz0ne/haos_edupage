@@ -156,6 +156,12 @@ class Edupage:
 
         return await self.hass.async_add_executor_job(fetch)
 
+    async def get_lesson_attendance(self, student_id):
+        """Use an explicit pupil ID; never use the implicit parent's selection."""
+        return await self.hass.async_add_executor_job(
+            self.api.get_lesson_attendance, f"Student{student_id}"
+        )
+
     async def get_user_id(self):
         try:
             return await self.hass.async_add_executor_job(self.api.get_user_id)

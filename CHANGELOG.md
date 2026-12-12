@@ -2,6 +2,11 @@
 
 Verzie tohto forku používajú formát `YYYY.MM.N`, kde `N` je poradové číslo vydania v danom mesiaci. Každá používateľsky viditeľná aktualizácia má zvýšiť verziu v `manifest.json` a pridať krátky záznam sem.
 
+## 2026.12.4
+
+- Rozvrh bez zmien; pod ním sú úlohy a známky, kompaktné rozbaľovacie správy a zbalené školské detaily.
+- Samostatné entity pre priame zadania EduPage a záznamy absencie za posledných 30 dní. Nedostupná dochádzka sa nezobrazuje ako nula.
+
 ## 2026.12.3
 
 - Zadania z EduPage využívajú celú šírku karty a lámu sa po slovách.
