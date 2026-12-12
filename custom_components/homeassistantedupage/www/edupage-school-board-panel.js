@@ -185,9 +185,6 @@ const STYLES = `
   .board-left{grid-column:1}.board-right{grid-column:2}
   .board-column>.section{grid-area:auto}
   .stale-note{margin:0}
-  .message-group+.message-group{margin-top:5px;border-top:1px solid var(--line)}
-  .message-group h4{margin:0;padding:7px 0 3px;color:var(--muted);font-size:12px;font-weight:650}
-  .message-group h4 svg{width:15px;height:15px;vertical-align:-3px;margin-right:5px}
   .message>summary{grid-template-columns:22px minmax(70px,112px) minmax(0,1fr) 64px;align-items:center}
   .message-icon{display:grid;place-items:center;background:#566875;color:#fff;width:21px;height:21px;border-radius:50%}
   .message-icon svg{width:13px;height:13px}
@@ -618,8 +615,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
         return aId.localeCompare(bId, undefined, { numeric: true }) || a.index - b.index;
       }).map(({ item }) => item);
     const timeZone = this._hass.config.time_zone || 'UTC';
-    const buckets = { personal: [], operational: [] };
-    items.forEach((item, index) => {
+    const rows = items.map((item, index) => {
       const text = plainText(item.text || item.description || item.title || item.name);
       const title = plainText(item.title);
       const authorValue = item.author || item.from;
@@ -633,13 +629,9 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       const clipped = preview.length > 105 ? preview.slice(0, 105).trimEnd() + '…' : preview;
       const id = item.id ?? item.event_id ?? `${when || ''}-${index}`;
       const date = when ? `<time title="${esc(fmtDate(when, timeZone))} ${esc(fmtTime(when, timeZone))}">${esc(whenLabel)}</time>` : '<span></span>';
-      buckets[group].push(`<details class="message" data-section="${esc(`${student.key}:message:${id}`)}"><summary><span class="message-icon ${tone}">${icon(glyph)}</span><strong class="message-author">${esc(group === 'personal' ? author || fallback : fallback)}</strong><span class="message-preview">${esc(clipped)}</span>${date}</summary><div class="message-text">${title && title !== text ? `<b class="message-title">${esc(title)}</b>` : ''}<p>${esc(text)}</p></div></details>`);
+      return `<details class="message" data-section="${esc(`${student.key}:message:${id}`)}"><summary><span class="message-icon ${tone}" title="${esc(fallback)}">${icon(glyph)}</span><strong class="message-author">${esc(group === 'personal' ? author || fallback : fallback)}</strong><span class="message-preview">${esc(clipped)}</span>${date}</summary><div class="message-text">${title && title !== text ? `<b class="message-title">${esc(title)}</b>` : ''}<p>${esc(text)}</p></div></details>`;
     });
-    if (!items.length) return '<div class="empty-state">Žiadne príspevky na zobrazenie.</div>';
-    return [
-      ['personal', 'Správy od ľudí', 'mail'],
-      ['operational', 'Prevádzkové oznamy', 'notice'],
-    ].map(([group, label, glyph]) => `<section class="message-group ${group}"><h4>${icon(glyph)}${label}</h4>${this.inlineRows(buckets[group], `${student.key}:messages:${group}`, limit) || '<p class="data-note">Bez nových položiek.</p>'}</section>`).join('');
+    return this.inlineRows(rows, `${student.key}:messages`, limit) || '<div class="empty-state">Žiadne príspevky na zobrazenie.</div>';
   }
 
   schoolWork(student) {

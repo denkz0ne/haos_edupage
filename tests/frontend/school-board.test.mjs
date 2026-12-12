@@ -636,12 +636,12 @@ test('readable praise and empty attendance do not misrepresent unavailable data'
   assert.match(panel.studentCard(a),/Tento zdroj údajov nie je dostupný/);
 });
 
-test('human messages and operational notices are classified by EduPage type, not author', () => {
+test('messages and operational notices are one chronological feed with distinct icons', () => {
   const panel = new (createEnvironment())();
   panel._hass = {config:{time_zone:'Europe/Bratislava'},states:{
     'sensor.a_messages': {attributes:{events:[
-      {type:'sprava',text:'Napísaná správa',author:'Učiteľ'},
-      {type:'changeroom',text:'Automatická zmena miestnosti',author:'Učiteľ'},
+      {type:'sprava',text:'Napísaná správa',author:'Učiteľ',timestamp:'2026-10-06T09:00:00+02:00'},
+      {type:'changeroom',text:'Automatická zmena miestnosti',author:'Učiteľ',timestamp:'2026-10-06T10:00:00+02:00'},
       {type:'znamka',text:'Už je v známkach'},
       {type:'homework',text:'Už je v úlohách'},
       {type:'strava_kredit',text:'Kredit jedálne'},
@@ -649,14 +649,14 @@ test('human messages and operational notices are classified by EduPage type, not
     ]}},
   }};
   const html = panel.messages(student('a'));
-  const [human, operations] = html.split('<section class="message-group operational">');
-  assert.match(human,/Správy od ľudí/);
-  assert.match(human,/Napísaná správa/);
-  assert.doesNotMatch(human,/Automatická zmena/);
-  assert.match(operations,/Prevádzkové oznamy/);
-  assert.match(operations,/Automatická zmena/);
-  assert.match(operations,/Kredit jedálne/);
-  assert.match(operations,/úprava prevádzky/);
+  assert.doesNotMatch(html, /message-group|Správy od ľudí|Prevádzkové oznamy/);
+  assert.ok(html.indexOf('Automatická zmena') < html.indexOf('Napísaná správa'));
+  assert.match(html, /message-icon change/);
+  assert.match(html, /message-icon person/);
+  assert.match(html, /message-icon food/);
+  assert.match(html, /message-icon notice/);
+  assert.match(html, /Kredit jedálne/);
+  assert.match(html, /úprava prevádzky/);
   assert.doesNotMatch(html,/Už je v/);
 });
 
