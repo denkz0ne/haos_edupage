@@ -147,6 +147,9 @@ class EdupageCalendar(CoordinatorEntity, CalendarEntity):
         start_time = datetime.combine(day, lesson.start_time).astimezone(local_tz)
         end_time = datetime.combine(day, lesson.end_time).astimezone(local_tz)
         if lesson.subject:
+            subject_id = getattr(lesson.subject, "subject_id", None)
+            if isinstance(subject_id, int):
+                description += f"\nEduPage Subject ID: {subject_id}"
             lesson_subject = (
                 getattr(lesson.subject, "short", None) or lesson.subject.name
             )

@@ -27,3 +27,24 @@ def test_overview_entity_distinguishes_unavailable_events_from_confirmed_empty()
     assert entity.available and entity.native_value == 0
     c.data["data_ok"]["school_work"] = False
     assert entity.available is False
+
+
+def test_sparse_arrivals_are_bounded_and_do_not_invent_departures():
+    from datetime import datetime
+    from custom_components.homeassistantedupage.overview_data import summarize_arrivals
+
+    entries = {"2026-12-10": SimpleNamespace(
+        date=date(2026, 12, 10), arrival=datetime(2026, 12, 10, 8, 5), departure=None,
+    ), "2026-10-10": SimpleNamespace(date=date(2026, 10, 10), arrival=None, departure=None)}
+    summary = summarize_arrivals(entries, date(2026, 12, 12))
+    assert summary == {"count": 1, "items": [{"date": "2026-12-10", "arrival": "08:05", "departure": None}]}
+
+
+def test_official_counts_are_not_replaced_with_zero_if_missing():
+    from custom_components.homeassistantedupage.overview_data import summarize_attendance_totals
+
+    raw = SimpleNamespace(total_lessons_absent=SimpleNamespace(count=None, excused=0, unexcused=None))
+    summary = summarize_attendance_totals((date(2026, 12, 11), raw))
+    assert summary["count"] is None
+    assert summary["excused_lessons"] == 0
+    assert summary["as_of"] == "2026-12-11"

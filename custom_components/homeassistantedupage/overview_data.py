@@ -48,3 +48,44 @@ def summarize_attendance(records, today: date) -> dict:
         **counters,
         "recent_records": recent[:20],
     }
+
+
+def summarize_arrivals(records, today: date) -> dict:
+    """The attendance page supplies times on some days only."""
+    start = today - timedelta(days=29)
+    items = [
+        {"date": row.date.isoformat(),
+         "arrival": row.arrival.strftime("%H:%M") if row.arrival else None,
+         "departure": row.departure.strftime("%H:%M") if row.departure else None}
+        for row in records.values()
+        if start <= row.date <= today and (row.arrival or row.departure)
+    ]
+    items.sort(key=lambda row: row["date"], reverse=True)
+    return {"count": len(items), "items": items[:20]}
+
+
+def summarize_attendance_totals(source) -> dict | None:
+    """Copy the school's reported totals, without estimating missing values."""
+    if source is None:
+        return None
+    day, stats = source
+    missed = stats.total_lessons_absent
+    return {
+        "as_of": day.isoformat(),
+        "count": missed.count,
+        "excused_lessons": missed.excused,
+        "unexcused_lessons": missed.unexcused,
+    }
+
+
+def summarize_text_assessments(records) -> dict:
+    """Flatten the separate commendations feed, excluding internal identifiers."""
+    items = [
+        {"date": row.date.date().isoformat() if row.date else None,
+         "text": (row.comment or "").strip()[:1000],
+         "subject": row.subject_name,
+         "kind": row.grade_type}
+        for row in records
+    ]
+    items.sort(key=lambda row: row["date"] or "", reverse=True)
+    return {"count": len(items), "items": items[:20]}

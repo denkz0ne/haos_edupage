@@ -500,3 +500,56 @@ test('student overview puts timetable and tasks before messages and collapses se
   assert.ok(html.indexOf('grades-section') < html.indexOf('messages-section'));
   assert.match(html, /<details class="section school-details"/);
 });
+test('school details show the actual new rows only for a readable and available pupil entity', () => {
+  const panel = new (createEnvironment())();
+  panel._hass = {config:{time_zone:'Europe/Bratislava'}, states:{
+    'sensor.arrivals': {state:'1', attributes:{items:[{date:'2026-12-10',arrival:'08:05',departure:null}]}},
+    'sensor.assessments': {state:'1', attributes:{items:[{date:'2026-12-11',text:'Good effort <safe>',subject:'Math'}]}},
+    'sensor.stats': {state:'0', attributes:{as_of:'2026-12-11',excused_lessons:0,unexcused_lessons:0}},
+  }};
+  const item = student('a');
+  const absent = panel.studentCard(item);
+  assert.doesNotMatch(absent, /Good effort|08:05/);
+  Object.assign(item.entities,{arrival_history:'sensor.arrivals',text_assessments:'sensor.assessments',attendance_totals:'sensor.stats'});
+  const html = panel.studentCard(item);
+  assert.match(html, /08:05/);
+  assert.match(html, /Good effort &lt;safe&gt;/);
+  assert.match(html, /Absencia podľa EduPage/);
+  panel._hass.states['sensor.assessments'].state = 'unavailable';
+  assert.doesNotMatch(panel.studentCard(item), /Good effort/);
+});
+test('both pupils get exact subject and date markers from dedicated homework, even with no timeline events', () => {
+  const panel = new (createEnvironment())();
+  panel._hass = {config:{time_zone:'Europe/Bratislava'}, states:{}};
+  const a = student('a'), b = student('b');
+  const math = {...lesson('06','08','00',45,'MAT'),description:'EduPage Subject ID: 123'};
+  const other = {...lesson('06','09','00',45,'SJL'),description:'EduPage Subject ID: 234'};
+  panel._events = {'calendar.a':[math,other], 'calendar.b':[other,math]};
+  a.school_work = {fresh:true,items:[
+    {kind:'hw',date:'2026-10-06',subject:'Matematika',subject_id:'123',title:'Only first pupil'},
+    {kind:'hw',date:'2026-10-07',subject_id:'234',title:'Wrong day'},
+  ]};
+  b.school_work = {fresh:true, items:[{kind:'exam',date:'2026-10-06',subject_short:'SJL',title:'Only second pupil'}]};
+  const aHtml = panel.schedule(a), bHtml = panel.schedule(b);
+  assert.match(aHtml, /title="Only first pupil">DÚ/);
+  assert.doesNotMatch(aHtml, /Wrong day|Only second pupil/);
+  assert.match(bHtml, /title="Only second pupil">TEST/);
+  assert.doesNotMatch(bHtml, /Only first pupil/);
+  a.school_work.fresh = false;
+  assert.doesNotMatch(panel.schedule(a), /Only first pupil/);
+});
+test('the board has the same labelled navigation and section order for both pupils', () => {
+  const panel = new (createEnvironment())();
+  panel._hass = {config:{time_zone:'Europe/Bratislava'}, states:{}};
+  const a = student('a'), b = student('b');
+  panel._students = [a,b];
+  assert.match(panel.pupilNavigation(), /aria-label="Prejsť na profil"/);
+  assert.match(panel.pupilNavigation(), /data-pupil="a"/);
+  assert.match(panel.pupilNavigation(), /data-pupil="b"/);
+  for (const pupil of [a,b]) {
+    const html = panel.studentCard(pupil);
+    assert.ok(html.indexOf('timetable-section') < html.indexOf('tasks-section'));
+    assert.ok(html.indexOf('tasks-section') < html.indexOf('messages-section'));
+    assert.ok(html.indexOf('messages-section') < html.indexOf('school-details'));
+  }
+});

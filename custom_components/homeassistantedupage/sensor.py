@@ -174,7 +174,9 @@ async def async_setup_entry(
     sensors.append(EduPageAttendanceSensor(coordinator, student_id, student_name))
     sensors.extend(
         EduPageOverviewSensor(coordinator, student_id, student_name, data_key)
-        for data_key in ("school_work", "lesson_attendance")
+        for data_key in (
+            "school_work", "lesson_attendance", "attendance_totals", "arrival_history", "text_assessments"
+        )
     )
     sensors.append(
         EduPageSubstitutionSensor(
@@ -699,9 +701,13 @@ class EduPageOverviewSensor(CoordinatorEntity, SensorEntity):
     def __init__(self, coordinator, student_id, student_name, data_key):
         super().__init__(coordinator)
         self._data_key = data_key
-        work = data_key == "school_work"
-        label = "Zadania z EduPage" if work else "Záznamy absencie za 30 dní"
-        self._attr_icon = "mdi:clipboard-text-outline" if work else "mdi:calendar-account-outline"
+        label, self._attr_icon = {
+            "school_work": ("Zadania z EduPage", "mdi:clipboard-text-outline"),
+            "lesson_attendance": ("Záznamy absencie za 30 dní", "mdi:calendar-account-outline"),
+            "attendance_totals": ("Absencia podľa EduPage", "mdi:calendar-check-outline"),
+            "arrival_history": ("Záznamy príchodov a odchodov", "mdi:clock-outline"),
+            "text_assessments": ("Pochvaly a slovné hodnotenia", "mdi:star-outline"),
+        }[data_key]
         self._attr_name = compact_entity_name(student_name, label)
         self._attr_unique_id = f"edupage_overview_{data_key}_{student_id}"
         self._attr_device_info = student_device_info(student_id, student_name)
@@ -719,7 +725,7 @@ class EduPageOverviewSensor(CoordinatorEntity, SensorEntity):
             return None
         if self._data_key == "school_work":
             return len(value)
-        return value["absent_records"]
+        return value.get("absent_records") if self._data_key == "lesson_attendance" else value.get("count")
 
     @property
     def extra_state_attributes(self):

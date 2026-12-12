@@ -18,7 +18,12 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .homeassistant_edupage import Edupage, EdupageSessionExpired
 from .entity_helpers import student_device_info
-from .overview_data import summarize_attendance
+from .overview_data import (
+    summarize_arrivals,
+    summarize_attendance,
+    summarize_attendance_totals,
+    summarize_text_assessments,
+)
 from edupage_api.lunches import MealType
 from edupage_api.grades import Term
 from .const import (
@@ -341,6 +346,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     lock_key = (str(subdomain).strip().casefold(), str(username).strip().casefold())
     fetch_lock = locks.setdefault(lock_key, asyncio.Lock())
     last_school_work = []
+    details_cache = {}
 
     async def fetch_data():
         """Fetch timetable, canteen and notification data for the student."""
@@ -385,7 +391,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                         fresh_school_work.append({
                             "kind": kind,
                             "title": row.name or row.details or row.type.name or "",
-                            "subject": getattr(row.subject, "name", None),
+                            "subject": getattr(row.subject, "name", None) or row.course_name,
+                            "subject_id": getattr(row.subject, "subject_id", None),
+                            "subject_short": getattr(row.subject, "short", None),
                             "date": due.isoformat() if due is not None else None,
                             "published": row.created.isoformat(),
                         })
@@ -405,6 +413,31 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     # An unsupported school/account must not appear to have zero absences.
                     _LOGGER.debug("EduPage lesson attendance unavailable (%s)", type(error).__name__)
                     result["data_ok"]["lesson_attendance"] = False
+                # These sections are secondary. Limit extra calls and keep
+                # each source independent if a particular school denies it.
+                now = hass.loop.time()
+                for key, getter, args, summarize in (
+                    ("arrival_history", edupage.get_arrival_history, (student_id,),
+                     lambda rows: summarize_arrivals(rows, today)),
+                    ("attendance_totals", edupage.get_latest_attendance_totals,
+                     (student_id, today), summarize_attendance_totals),
+                    ("text_assessments", edupage.get_text_assessments,
+                     (student_id,), summarize_text_assessments),
+                ):
+                    cached_at, cached_day, payload, ok = details_cache.get(
+                        key, (-float("inf"), None, None, False)
+                    )
+                    if cached_day != today or now - cached_at >= 3600:
+                        try:
+                            payload = summarize(await getter(*args))
+                            ok = payload is not None
+                        except Exception as error:  # noqa: BLE001
+                            _LOGGER.debug("EduPage %s unavailable (%s)", key, type(error).__name__)
+                            ok = False
+                        details_cache[key] = (now, today, payload, ok)
+                    if payload is not None:
+                        result[key] = payload
+                    result["data_ok"][key] = ok
                 return result
 
             except EdupageSessionExpired as e:

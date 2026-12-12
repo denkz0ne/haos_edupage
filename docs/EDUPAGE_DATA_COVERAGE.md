@@ -15,7 +15,9 @@ account. An inaccessible or missing section must not be displayed as zero.
 | Attendance check-in/out notifications | Existing entry/exit sensor | School details |
 | Lesson-level attendance | Absence record sensor, with 30-day counts and up to 20 recent records | School details; no inferred hour count from whole-day entries |
 | School and user identifiers, teacher/classroom dictionaries | Used where needed; no separate public directory entity | Useful labels only |
-| Deep notification history, separate commendations feed, official attendance totals and sparse arrival-history endpoint | Not imported by default; separate possible additions | Not claimed complete |
+| Official attendance totals and sparse arrival/exit history | Separate optional entities; totals as of latest reported date; arrivals limited to 30 days | Expandable school details |
+| Commendations/text assessments | Separate optional entity; at most 20 detailed rows | Expandable school details |
+| Deep notification archive | Not imported automatically; the existing recent feed remains | Available on EduPage itself |
 | Login, sending messages, meal actions and file upload | Operations, not dashboard data | No new actions added |
 
 ## Layout rules
