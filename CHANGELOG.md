@@ -9,6 +9,8 @@ Verzie tohto forku používajú formát `YYYY.MM.N`, kde `N` je poradové čísl
 - Jedáleň obnovuje dáta a pri zmene HA spojenia ignoruje staré odpovede.
 - Profily s rovnakým prihlasovaním na rovnakej škole nenačítavajú dáta súbežne.
 
+- Opravené upozornenie Core pri registrácii zariadenia žiaka cez staré rozhranie DeviceInfo.
+
 ## 2026.12.1
 
 - Aktualizovaná knižnica EduPage API na 0.15.0; overovanie a výber dieťaťa ďalej používajú podporované rozhranie knižnice.

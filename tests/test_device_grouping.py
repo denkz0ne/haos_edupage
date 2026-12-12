@@ -64,3 +64,17 @@ def test_grouping_is_idempotent(hass):
     _async_group_config_entry_entities(hass, entry, 42, "Max Example")
 
     assert registry.async_get(existing.entity_id).device_id == first_device_id
+
+def test_device_registry_receives_plain_keyword_arguments(hass, monkeypatch):
+    """Registry registration must not use the deprecated DeviceInfo mapping API."""
+    import custom_components.homeassistantedupage as integration
+    entry = MockConfigEntry(domain=DOMAIN, entry_id="student-kwargs-entry")
+    entry.add_to_hass(hass)
+    class TypedDevice:
+        def as_dict(self):
+            return {"identifiers": {(DOMAIN, "42")}, "name": "EduPage - Example", "manufacturer": "EduPage"}
+        def keys(self):
+            raise AssertionError("DeviceInfo mapping access is deprecated")
+    monkeypatch.setattr(integration, "student_device_info", lambda *_: TypedDevice())
+    integration._async_group_config_entry_entities(hass, entry, 42, "Example")
+    assert dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "42")}) is not None

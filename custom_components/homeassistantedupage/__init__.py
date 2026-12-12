@@ -292,9 +292,11 @@ def _async_group_config_entry_entities(
     if hass.config_entries.async_get_entry(entry.entry_id) is None:
         return
 
+    device_info = student_device_info(student_id, student_name)
+    as_dict = getattr(device_info, "as_dict", None)
     device = dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id,
-        **student_device_info(student_id, student_name),
+        **(as_dict() if callable(as_dict) else device_info),
     )
     entity_registry = er.async_get(hass)
     for entity in er.async_entries_for_config_entry(
