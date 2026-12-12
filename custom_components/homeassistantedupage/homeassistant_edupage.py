@@ -33,6 +33,7 @@ class Edupage:
         self.hass = hass
         self.sessionid = sessionid
         self.api = APIEdupage()
+        self._past_meals = {}
 
     def _load_session(self, subdomain, sessionid, username):
         """Reload a stored EduPage session synchronously."""
@@ -137,8 +138,8 @@ class Edupage:
                 f"EDUPAGE error selecting child {student_id}: {e}"
             ) from e
 
-    async def get_school_work(self, student_id, start, end):
-        """Read the dedicated homework page only in the verified pupil context."""
+    async def _read_as_student(self, student_id, getter, *args):
+        """Run an implicit-context read only for the verified pupil."""
         def fetch():
             try:
                 selected = self.api.get_selected_child()
@@ -152,9 +153,34 @@ class Edupage:
                 )
             if not matches:
                 raise UpdateFailed("EduPage did not confirm the requested pupil")
-            return self.api.get_homework(start, end)
+            return getter(*args)
 
         return await self.hass.async_add_executor_job(fetch)
+
+    async def get_school_work(self, student_id, start, end):
+        return await self._read_as_student(student_id, self.api.get_homework, start, end)
+
+    async def get_text_assessments(self, student_id):
+        return await self._read_as_student(student_id, self.api.get_text_grades)
+
+    async def get_arrival_history(self, student_id):
+        return await self.hass.async_add_executor_job(self.api.get_arrivals, f"Student{student_id}")
+
+    async def get_latest_attendance_totals(self, student_id, today):
+        def fetch():
+            user_id = f"Student{student_id}"
+            days = self.api.get_days_with_available_attendance(user_id)
+            day = max((day for day in days if day <= today), default=None)
+            if day is None:
+                return None
+            return day, self.api.get_attendance_statistics(day, user_id)
+        return await self.hass.async_add_executor_job(fetch)
+
+    async def get_lesson_attendance(self, student_id):
+        """Use an explicit pupil ID; never use the implicit parent's selection."""
+        return await self.hass.async_add_executor_job(
+            self.api.get_lesson_attendance, f"Student{student_id}"
+        )
 
     async def get_user_id(self):
         try:
@@ -194,11 +220,16 @@ class Edupage:
                 f"EDUPAGE error updating get_timetable() data for {day}: {e}"
             )
 
-    async def get_meals(self, day):
+    async def get_meals(self, day, *, cache_past=False):
+        if cache_past and day in self._past_meals:
+            return self._past_meals[day]
         try:
-            return await self.hass.async_add_executor_job(
-                self.api.get_meals, day
-            )
+            meals = await self.hass.async_add_executor_job(self.api.get_meals, day)
+            if cache_past:
+                self._past_meals[day] = meals
+                while len(self._past_meals) > 7:
+                    self._past_meals.pop(min(self._past_meals))
+            return meals
         except (IndexError, AttributeError) as e:
             _LOGGER.debug(
                 "EDUPAGE get_meals returned empty or unsupported data for %s: %s",

@@ -2,6 +2,37 @@
 
 Verzie tohto forku používajú formát `YYYY.MM.N`, kde `N` je poradové číslo vydania v danom mesiaci. Každá používateľsky viditeľná aktualizácia má zvýšiť verziu v `manifest.json` a pridať krátky záznam sem.
 
+## 2026.12.8
+
+- Keeps school messages and operational notices together in one newest-first feed. Notice types remain visually distinct through icons and colors matched to EduPage references.
+
+## 2026.12.7
+
+- Adds an inline canteen panel below the timetable, with today's or the next available menu after lessons and an expandable full week.
+- Displays school-recorded meal pickup times by pupil and date, separately from serving hours. Missing pickup data never implies a missed meal.
+- Divides the notice board into messages from people and operational notices, with distinct icons. The desktop columns are independent; attendance and substitutions remain visible.
+- Gives the timetable a flat look with centered subjects and room labels in the bottom-left. The mobile day selector still fits without horizontal scrolling.
+- Preserves day-to-day homework display while the optional completion status is temporarily unavailable.
+
+## 2026.12.6
+
+- Focuses the school board on one pupil at a time: timetable and compact messages on the left, nearest assignments and expandable details on the right.
+- On narrow screens the timetable uses weekday buttons and a full-width day view without horizontal scrolling. The desktop week remains a table. Added week navigation.
+- Preserves EduPage's official period numbers, including period zero, without shifting the first regular lesson.
+- Uses readable labels for known commendation codes and distinguishes unavailable attendance data from an empty history.
+
+## 2026.12.5
+
+- Consolidated release for upgrades directly from earlier versions. Keeps the timetable intact, compacts messages and fixes the rendering of long homework and textual grades.
+- Both profiles use the same responsive layout and quick navigation. Timetable badges use pupil-scoped EduPage tasks matched by subject and due date, with the old calendar as a fallback.
+- Adds native entities and dashboard details for the school's reported absence totals, recorded entry/exit times, and the separate text assessment feed. These sources update at most hourly and stay separate from the 30-day count of attendance records.
+- An empty or unsupported optional source does not interrupt the timetable, homework, messages, or grades. Does not import the older notification archive or school-wide directories.
+
+## 2026.12.4
+
+- Rozvrh bez zmien; pod ním sú úlohy a známky, kompaktné rozbaľovacie správy a zbalené školské detaily.
+- Samostatné entity pre priame zadania EduPage a záznamy absencie za posledných 30 dní. Nedostupná dochádzka sa nezobrazuje ako nula.
+
 ## 2026.12.3
 
 - Zadania z EduPage využívajú celú šírku karty a lámu sa po slovách.

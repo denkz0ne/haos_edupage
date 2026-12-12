@@ -147,11 +147,17 @@ class EdupageCalendar(CoordinatorEntity, CalendarEntity):
         start_time = datetime.combine(day, lesson.start_time).astimezone(local_tz)
         end_time = datetime.combine(day, lesson.end_time).astimezone(local_tz)
         if lesson.subject:
+            subject_id = getattr(lesson.subject, "subject_id", None)
+            if isinstance(subject_id, int):
+                description += f"\nEduPage Subject ID: {subject_id}"
             lesson_subject = (
                 getattr(lesson.subject, "short", None) or lesson.subject.name
             )
         else:
             lesson_subject = "Neznámy predmet"
+        period = getattr(lesson, "period", None)
+        if type(period) is int and period >= 0:
+            description += f"\nEduPage Period: {period}"
         lesson_subject_prefix = "[Odpadlo] " if lesson.is_cancelled else ""
 
         cal_event = CalendarEvent(

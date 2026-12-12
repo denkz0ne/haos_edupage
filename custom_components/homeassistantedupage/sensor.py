@@ -20,6 +20,7 @@ from .const import (
 )
 from .calendar import _EXAM_TYPES, _parse_notification_date
 from .event import _event_type_value
+from .overview_data import meal_pickup_stamps
 from .entity_helpers import compact_entity_name, student_device_info
 
 _LOGGER = logging.getLogger("custom_components.homeassistant_edupage")
@@ -172,6 +173,12 @@ async def async_setup_entry(
         )
     )
     sensors.append(EduPageAttendanceSensor(coordinator, student_id, student_name))
+    sensors.extend(
+        EduPageOverviewSensor(coordinator, student_id, student_name, data_key)
+        for data_key in (
+            "school_work", "lesson_attendance", "attendance_totals", "arrival_history", "text_assessments"
+        )
+    )
     sensors.append(
         EduPageSubstitutionSensor(
             coordinator, student_id, student_name, "timetable_changes"
@@ -534,6 +541,8 @@ class EduPageSubjectSensor(StateRestoringSensor):
 class EduPageNotificationSensor(StateRestoringSensor):
     """Notification sensor for a specific student (counts all event types)."""
 
+    _unrecorded_attributes = frozenset({"meal_pickups"})
+
     def _coerce_restored(self, raw_state):
         try:
             return int(float(raw_state))
@@ -596,6 +605,9 @@ class EduPageNotificationSensor(StateRestoringSensor):
             event_type = getattr(event.event_type, "value", None) or str(event.event_type)
             type_counts[event_type] += 1
         attributes["type_counts"] = dict(type_counts)
+        attributes["meal_pickups"] = meal_pickup_stamps(
+            notifications, self._student_id, self._student_display_name
+        )
 
         events = []
 
@@ -684,6 +696,51 @@ class EduPageNotificationSensor(StateRestoringSensor):
             if subject.subject_id == subject_id:
                 return subject.name
         return None
+
+
+class EduPageOverviewSensor(CoordinatorEntity, SensorEntity):
+    """Provide structured, bounded EduPage data as a native entity."""
+
+    _unrecorded_attributes = frozenset({"items", "recent_records"})
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, coordinator, student_id, student_name, data_key):
+        super().__init__(coordinator)
+        self._data_key = data_key
+        label, self._attr_icon = {
+            "school_work": ("Zadania z EduPage", "mdi:clipboard-text-outline"),
+            "lesson_attendance": ("Záznamy absencie za 30 dní", "mdi:calendar-account-outline"),
+            "attendance_totals": ("Absencia podľa EduPage", "mdi:calendar-check-outline"),
+            "arrival_history": ("Záznamy príchodov a odchodov", "mdi:clock-outline"),
+            "text_assessments": ("Pochvaly a slovné hodnotenia", "mdi:star-outline"),
+        }[data_key]
+        self._attr_name = compact_entity_name(student_name, label)
+        self._attr_unique_id = f"edupage_overview_{data_key}_{student_id}"
+        self._attr_device_info = student_device_info(student_id, student_name)
+
+    @property
+    def available(self):
+        return self._data_key in (self.coordinator.data or {}) and _section_fresh(
+            self.coordinator, self._data_key
+        )
+
+    @property
+    def native_value(self):
+        value = (self.coordinator.data or {}).get(self._data_key)
+        if value is None:
+            return None
+        if self._data_key == "school_work":
+            return len(value)
+        return value.get("absent_records") if self._data_key == "lesson_attendance" else value.get("count")
+
+    @property
+    def extra_state_attributes(self):
+        value = (self.coordinator.data or {}).get(self._data_key)
+        if value is None:
+            return {"data_stale": True}
+        if self._data_key == "school_work":
+            return {"data_stale": not self.available, "items": value[:20]}
+        return {"data_stale": not self.available, **value}
 
 
 class EduPageAttendanceSensor(CoordinatorEntity, SensorEntity):

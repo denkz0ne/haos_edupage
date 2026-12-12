@@ -35,6 +35,39 @@ const plainText = (value) => {
   template.innerHTML = text.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(?:p|div)>/gi, '\n');
   return template.content.textContent.trim();
 };
+const assessmentLabel = (record, labels) => {
+  const text = String(record.text || '').trim();
+  const kind = String(record.kind || '').trim();
+  if (text && !Object.hasOwn(labels, text) && text !== kind) return text;
+  return (Object.hasOwn(labels, text) ? labels[text] : null)
+    || (Object.hasOwn(labels, kind) ? labels[kind] : null) || 'Slovné hodnotenie';
+};
+const noticeType = (item) => String(item.type || item.event_type || '').trim().toLowerCase();
+const isBoardNotice = (item) => !/(?:homework|grade|mark|test|exam|znamk)/i.test(noticeType(item)) && noticeType(item) !== 'vcelicka';
+const messageGroup = (item) => {
+  const type = noticeType(item);
+  if (!type || ['sprava', 'chat', 'message', 'konzultaciemsg'].includes(type)) {
+    const title = plainText(item.title || item.text || item.description || '').trim();
+    if (/^(?:oznam\b|oznámenie\b)/i.test(title)) return 'operational';
+    return 'personal';
+  }
+  return 'operational';
+};
+const noticePresentation = (item, group) => {
+  const type = noticeType(item);
+  const title = plainText(item.title || item.text || item.description || '').trim().normalize('NFD')
+    .replace(/\p{M}/gu, '').toLowerCase();
+  if (group === 'personal') return ['mail', 'person', 'Správa'];
+  if (type === 'pipnutie') return ['door', 'entry', 'Dochádzka'];
+  if (/^(?:dieta ide na vratnicu|odchod na vratnicu)/.test(title)) return ['gate', 'gate', 'Vrátnica'];
+  if (type === 'substitution') return ['people', 'change', 'Suplovanie'];
+  if (/changeroom|ttcancel|timetable/.test(type)) return ['swap', 'change', 'Zmena rozvrhu'];
+  if (type.startsWith('strava') || type === 'h_stravamenu') return ['food', 'food', 'Jedáleň'];
+  if (/document|dokument|zapisnic|payment/.test(type) || /^(?:zapisnic|dokument)/.test(title)) return ['document', 'document', 'Školský dokument'];
+  if (/^prehlad uloh/.test(title)) return ['clock', 'digest', 'Prehľad úloh'];
+  if (/^(?:oznam|oznamenie)\b/.test(title) && ['sprava', 'message'].includes(type)) return ['priority-mail', 'priority', 'Oznam zo školy'];
+  return ['notice', 'notice', 'Oznam zo školy'];
+};
 const subjectLabel = (name) => ({
   'slovenský jazyk a literatúra': 'SJL', 'slovenský jazyk': 'SJ',
   'matematika': 'MAT', 'anglický jazyk': 'AJ', 'nemecký jazyk': 'NJ',
@@ -49,6 +82,11 @@ const icon = (name) => {
   const paths = {
     calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18M8 15h2M14 15h2"/>',
     food: '<path d="M7 3v7M4 3v4a3 3 0 0 0 6 0V3M7 10v11M17 3c-2 2-3 5-3 8h3v10M17 3v8"/>',
+    gate: '<path d="M3 12h15m-5-5 5 5-5 5"/>',
+    'priority-mail': '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 8 7 3-3m3-2v4m0 3h.1"/>',
+    door: '<path d="M5 21h14M7 21V4h10v17M11 4l5 2v13l-5 2zM13 13h.1"/>',
+    document: '<path d="M6 3h8l4 4v14H6zM14 3v5h5M9 12h6m-6 4h6"/>',
+    notice: '<path d="M4 10v4h4l8 4V6l-8 4zM8 14l2 5h3l-2-4m9-6 2-1m-2 7 2 1"/>',
     mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 9 7 9-7"/>',
     tasks: '<rect x="4" y="4" width="16" height="17" rx="2"/><path d="M9 4V2h6v2M8 12l2 2 5-5M8 18h8"/>',
     grades: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/>',
@@ -68,10 +106,10 @@ const localMidnightISO = (year, month, day, timeZone) => {
   const offset = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - sample.getTime();
   return new Date(wall - offset).toISOString();
 };
-const schoolWeek = (now, timeZone) => {
+const schoolWeek = (now, timeZone, offset = 0) => {
   const p = parts(now, timeZone);
   const monday = new Date(Date.UTC(p.year, p.month - 1, p.day));
-  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7) + 7 * offset);
   const days = Array.from({ length: 6 }, (_, i) => {
     const d = new Date(monday);
     d.setUTCDate(d.getUTCDate() + i);
@@ -109,6 +147,92 @@ const STYLES = `
   @media(max-width:1200px){.extras{grid-template-columns:repeat(2,minmax(0,1fr))}.message{grid-template-columns:7px 93px minmax(0,1fr) 62px}.message time{font-size:10px}}
   @media(max-width:980px){.board{grid-template-columns:minmax(0,1fr);padding:10px;gap:12px}.student-head{min-height:64px}.student-id h2{font-size:23px}}
   @media(max-width:540px){.topbar{padding:8px 10px;min-height:54px}.message{grid-template-columns:7px minmax(0,1fr) auto}.message .message-text{grid-column:2/-1;grid-row:2}.message time{font-size:11px}.page-title h1{font-size:19px}.top-meta time{font-size:12px}.top-meta span{display:none}.board{padding:8px}.student{padding:6px;gap:7px}.student-head{flex-wrap:wrap;padding:6px}.summary-chips{justify-content:flex-start}.summary-chip{padding:5px 7px}.student-id h2{font-size:23px}.two-panels{grid-template-columns:minmax(0,1fr)}.section-head h3{font-size:17px}.extras{gap:6px}.metric{padding:8px}.metric-label{font-size:12px}.timetable-scroll{padding:3px}.schedule-empty{min-height:180px}}
+  details.message{display:block;padding:0}
+  .message>summary{display:grid;grid-template-columns:7px minmax(60px,112px) minmax(0,1fr) 64px;gap:8px;align-items:baseline;cursor:pointer;padding:5px 0;list-style:none}
+  .message>summary::-webkit-details-marker{display:none}
+  .message>summary:focus-visible,.school-details>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  .message-preview{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+  .message[open] .message-text{padding:2px 6px 10px 15px}
+  .school-details>summary{cursor:pointer;padding:8px 11px;font-size:14px;font-weight:600}
+  .school-details[open]>summary{border-bottom:1px solid var(--line)}
+  .source-detail{margin:0 10px 8px;min-width:0}.source-detail>summary{cursor:pointer;padding:7px 10px;font-size:13px;font-weight:600}.school-fact{padding:5px 0;overflow-wrap:anywhere}.school-fact small{display:block;color:var(--muted)}
+  @media(max-width:540px){.message>summary{grid-template-columns:7px minmax(0,1fr) auto;gap:3px 7px}.message-preview{grid-column:2/-1;grid-row:2}.message>summary time{grid-column:3;grid-row:1}}
+  .pupil-navigation{display:flex;gap:6px;flex-wrap:wrap;padding:6px 12px 0;max-width:1800px;margin:auto}
+  .pupil-link{border:0;border-radius:7px;background:var(--surface);padding:6px 11px;font-size:13px;font-weight:600;min-height:32px}
+  .pupil-link:hover{background:var(--soft)}
+  .board{max-width:1800px;margin:auto}
+  .student,.student:nth-child(even){container-type:inline-size;background:var(--soft);--tone:var(--accent);scroll-margin-top:12px}
+  .student-head{min-height:56px}.student-id h2{margin-bottom:2px}.student-id p,.school-domain{display:inline;font-size:12px}.student-id p+.school-domain{margin-left:7px}
+  .section-head h3{font-size:16px}.section-head h3 svg{color:var(--accent)}
+  .summary-chip{border-color:var(--line)}
+  .tracked-tasks{margin-block:5px}
+  .school-details .extras{padding:8px;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .source-detail{background:var(--soft)}
+  @container (max-width:535px){.two-panels{grid-template-columns:minmax(0,1fr)}.school-details .extras{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-width:1100px){.board{grid-template-columns:minmax(0,1fr)}}
+  .topbar{flex-wrap:wrap}.topbar .pupil-navigation{margin:0 0 0 auto;padding:3px;gap:3px;border-radius:9px;background:var(--soft)}
+  .topbar .pupil-link{background:transparent;overflow-wrap:anywhere;white-space:normal}.topbar .pupil-link[aria-pressed=true]{color:var(--accent);background:var(--surface);box-shadow:0 1px 3px #162b4626}
+  .board{display:block;width:100%;max-width:1450px;padding:18px;container-type:inline-size}
+  .student,.student:nth-child(even){display:grid;grid-template-columns:minmax(0,1.9fr) minmax(290px,1fr);grid-template-areas:"schedule tasks" "messages details";grid-template-rows:auto 1fr;align-items:start;gap:15px;background:transparent;border:0;border-radius:0;padding:0;container-type:normal}
+  .timetable-section{grid-area:schedule}.tasks-section{grid-area:tasks}.messages-section{grid-area:messages}.school-details{grid-area:details}
+  .stale-note{grid-column:1/-1;margin:0}.week-controls{display:flex;align-items:center;gap:6px;white-space:nowrap}.week-controls button{border:1px solid var(--line);border-radius:6px;background:var(--surface);min-width:28px;min-height:28px;padding:0 6px}
+  .timetable-mobile{display:none}.weekdays{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:8px 8px 5px}
+  .weekday{min-width:0;border:1px solid var(--line);border-radius:6px;background:var(--soft);padding:4px 1px;min-height:42px;font-weight:650}.weekday small{display:block;font-weight:400;font-size:10px}
+  .weekday[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--surface))}
+  .day-lessons{padding:3px 8px 8px}.mobile-period{display:grid;grid-template-columns:minmax(60px,auto) minmax(0,1fr);gap:8px;margin-top:3px;align-items:center;padding:4px 6px;background:var(--soft);border-radius:6px}
+  .mobile-period.active{outline:1px solid var(--accent)}.mobile-period-label{font-size:11px;color:var(--muted);white-space:nowrap}.mobile-period-label strong{display:block;color:var(--text);font-size:13px}
+  .mobile-period .lesson{display:flex;gap:4px 8px;align-items:center;flex-wrap:wrap;justify-content:flex-start;min-height:24px;height:auto;padding:2px 0}
+  .mobile-period .lesson abbr{text-align:left;font-size:14px}.mobile-period .lesson small{max-width:none}.mobile-period .lesson-flags{position:static}.mobile-period .lesson .tag{font-size:10px;padding:2px 4px}
+  .detail-group{border-bottom:1px solid var(--line)}.detail-group:last-child{border:0}.detail-group>summary{cursor:pointer;display:flex;align-items:center;gap:8px;padding:11px 12px;font-weight:600;list-style:none}
+  .detail-group>summary::after{content:'›';margin-left:auto;color:var(--muted)}.detail-group[open]>summary::after{content:'⌄'}.detail-group>summary svg{width:17px;height:17px;color:var(--accent)}
+  .detail-content{padding:0 10px 8px}.detail-content .metric{margin:4px 0}.detail-content .source-detail{margin:5px 0}.detail-content .term-values{margin:10px 0}.school-fact small{display:block;color:var(--muted)}
+  @container (max-width:790px){.student,.student:nth-child(even){grid-template-columns:minmax(0,1fr);grid-template-areas:"schedule" "tasks" "messages" "details"}.timetable-scroll{display:none}.timetable-mobile{display:block}}
+  @media(max-width:540px){.board{padding:9px}.topbar{gap:6px}.top-meta{display:none}.topbar .pupil-navigation{order:2;width:100%;margin:0}.pupil-link{flex:1}.topbar .top-actions{margin-left:auto;gap:5px}.page-title h1{font-size:16px}.page-title{gap:5px}}
+  .student,.student:nth-child(even){grid-template-areas:none;grid-template-rows:auto;align-items:start}
+  .board-column{display:grid;min-width:0;gap:15px;align-content:start}
+  .board-left{grid-column:1}.board-right{grid-column:2}
+  .board-column>.section{grid-area:auto}
+  .stale-note{margin:0}
+  .message>summary{grid-template-columns:22px minmax(70px,112px) minmax(0,1fr) 64px;align-items:center}
+  .message-icon{display:grid;place-items:center;background:#566875;color:#fff;width:21px;height:21px;border-radius:50%}
+  .message-icon svg{width:13px;height:13px}
+  .message-icon.person{background:#f17d0e}.message-icon.entry{background:#27ae61}.message-icon.change{background:#d25400}.message-icon.document{background:#dc1e5e}
+  .message-icon.digest{background:#8d44ad}.message-icon.priority{background:#f44236}.message-icon.gate{background:#eb4b3b;border-radius:4px}.message-icon.food{background:#356e85}
+  .message[open] .message-text{padding-left:30px}
+  .school-details .detail-group{border:0}.school-details .detail-group>summary{padding:10px 12px}
+  .always-visible .metric{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:7px 4px;box-shadow:none}.always-visible .metric:last-child{border-bottom:0}
+  .always-visible .metric-value{font-size:14px}.always-visible .metric-label{margin-bottom:2px}.always-visible .section-body{padding-bottom:8px}
+  .timetable-section{border:0}.timetable-section .section-head{border:0}
+  .timetable{border-spacing:3px}.timetable td,.timetable td.empty,.timetable td.active,.timetable tr.today td:not(.active){border:0;border-radius:4px;box-shadow:none}
+  .timetable td{height:56px;background:color-mix(in srgb,var(--text) 6%,var(--surface))}
+  .timetable td.active{background:color-mix(in srgb,var(--accent) 23%,var(--surface))}
+  .timetable td .lesson,.mobile-period .lesson{position:relative;display:grid;justify-items:center;justify-content:stretch;align-content:center;min-height:56px;height:auto;padding:0 3px;gap:0}
+  .timetable td .lesson abbr,.mobile-period .lesson abbr{font-size:17px;font-weight:750;line-height:1.04;text-align:center;max-width:100%}
+  .timetable td .lesson .lesson-room,.mobile-period .lesson .lesson-room{position:absolute;bottom:3px;left:4px;max-width:calc(100% - 8px);text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px}
+  .timetable td .lesson:has(.lesson-flags) .lesson-room,.mobile-period .lesson:has(.lesson-flags) .lesson-room{max-width:42%}
+  .timetable td .lesson .lesson-flags,.mobile-period .lesson .lesson-flags{position:absolute;left:auto;top:auto;bottom:3px;right:3px;flex-wrap:nowrap;gap:2px}
+  .timetable td .lesson .lesson-flags .tag,.mobile-period .lesson .lesson-flags .tag{font-size:9px;padding:2px 3px}
+  .mobile-period{border-radius:4px;padding-block:0}.mobile-period.active{outline:0;background:color-mix(in srgb,var(--accent) 18%,var(--surface))}
+  @container (max-width:790px){
+    .student,.student:nth-child(even){grid-template-areas:"schedule" "canteen" "tasks" "messages" "attendance" "substitutions" "details";reading-flow:grid-rows}
+    .board-column{display:contents}.board-left>.timetable-section{grid-area:schedule}.board-left>.messages-section{grid-area:messages}.board-left>.canteen-section{grid-area:canteen}
+    .board-right>.tasks-section{grid-area:tasks}.board-right>.attendance-section{grid-area:attendance}.board-right>.substitutions-section{grid-area:substitutions}.board-right>.school-details{grid-area:details}
+    .mobile-period .lesson{min-height:46px}.mobile-period .lesson abbr{font-size:15px}
+  }
+  @media(max-width:540px){.message>summary{grid-template-columns:22px minmax(0,1fr) auto;gap:3px 7px}.message-icon{grid-row:1/3}}
+  .inline-source{padding:7px 4px}.inline-source h4{margin:0;font-size:12px;color:var(--muted);font-weight:600}.always-visible .source-detail{margin:3px 0 0}
+  .canteen-heading{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;padding:12px 14px;font-weight:650;font-size:16px}
+  .canteen-heading svg{width:20px;height:20px;color:var(--accent)}
+  .canteen-heading::after{content:'›';margin-left:auto;color:var(--muted)}.canteen-section[open]>.canteen-heading::after{content:'⌄'}
+  .canteen-body{padding:0 12px 10px}.canteen-eyebrow{margin:0 0 5px;color:var(--muted);font-size:12px}
+  .canteen-day{background:var(--soft);border-radius:8px;margin:0 0 6px;padding:8px 10px}
+  .canteen-day-heading{display:flex;align-items:center;justify-content:space-between;gap:5px 8px;flex-wrap:wrap}
+  .canteen-menu-row{display:flex;flex-wrap:wrap;gap:3px 8px;padding:6px 0 1px;overflow-wrap:anywhere;white-space:pre-line}
+  .canteen-menu-row>b{color:var(--muted);font-size:12px}
+  .canteen-pickup{font-size:12px;color:var(--success);font-weight:600}
+  .canteen-record{margin:5px 0;font-size:12px;color:var(--muted)}
+  .canteen-week>summary,.canteen-history>summary{cursor:pointer;padding:7px 0;font-weight:600;color:var(--accent)}
+  .canteen-week>summary small{font-weight:400;color:var(--muted);margin-left:5px}
   @media(prefers-reduced-motion:reduce){.spinner,.icon-button.busy svg{animation:none}}
 `;
 
@@ -117,6 +241,9 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     super();
     this.attachShadow({ mode: 'open' });
     this._generation = 0;
+    this._weekOffset = 0;
+    this._calendarRequest = 0;
+    this._dayIndex = null;
     this._students = [];
     this._events = {};
     this._todos = {};
@@ -127,7 +254,9 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     this._localCache = { students: null, mappingAt: 0, records: new Map() };
     this._seenStates = new Map();
     this._mappingLoading = false;
-    this._menuOpen = false;
+    this._menuEntity = null;
+    this._menuDate = '';
+    this._menuRequest = 0;
     this._menuLoading = false;
     this._menuItems = null;
     this._menuError = '';
@@ -151,6 +280,8 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     if (!value) { this._hass = value; return; }
     if (this._loaded && this._connection !== value.connection) {
       this._generation += 1;
+      this._weekOffset = 0;
+      this._dayIndex = null;
       this._loaded = false;
       this._mappingLoading = false;
       this._students = [];
@@ -161,14 +292,22 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       this._pendingCalendars = new Set();
       this._pendingTodos = new Set();
       this._seenStates = new Map();
-      this._menuOpen = false;
+      this._menuEntity = null;
+      this._menuDate = '';
+      this._menuRequest = 0;
       this._menuLoading = false;
       this._menuItems = null;
       this._menuError = '';
       this._localCache = { students: null, mappingAt: 0, records: new Map() };
     }
+    const previousStates = this._hass?.states;
     this._connection = value.connection;
     this._hass = value;
+    if (this._loaded && this._students.some((student) => {
+      const id = student.entities?.todo;
+      const state = id && value.states[id]?.state;
+      return state && state !== 'unavailable' && previousStates?.[id]?.state === 'unavailable';
+    })) this.loadTodos(true);
     if (!this._loaded) {
       this._loaded = true;
       this.load();
@@ -249,7 +388,9 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     const generation = this._generation;
     const hass = this._hass;
     const cache = this.cache();
-    const week = schoolWeek(new Date(), hass.config.time_zone || 'UTC');
+    const request = ++this._calendarRequest;
+    const current = () => generation === this._generation && request === this._calendarRequest;
+    const week = schoolWeek(new Date(), hass.config.time_zone || 'UTC', this._weekOffset);
     const ids = [...new Set(this._students.flatMap((student) => [student.entities?.timetable, student.entities?.assignments]).filter(Boolean))];
     await Promise.allSettled(ids.map(async (id) => {
       const key = `calendar:${id}:${week.start}:${week.end}`;
@@ -270,11 +411,11 @@ class EduPageSchoolBoardPanel extends HTMLElement {
           if (!Array.isArray(items) && !Array.isArray(items?.events)) throw new Error('Home Assistant nevrátil údaje kalendára.');
           return Array.isArray(items) ? items : items.events;
         }, force, cache);
-        if (generation === this._generation) this._events[id] = data;
+        if (current()) this._events[id] = data;
       } catch (error) {
-        if (generation === this._generation) this._calendarErrors[id] = error?.message || 'Rozvrh sa nepodarilo načítať.';
+        if (current()) this._calendarErrors[id] = error?.message || 'Rozvrh sa nepodarilo načítať.';
       } finally {
-        if (generation === this._generation) {
+        if (current()) {
           this._pendingCalendars.delete(id);
           this.render();
         }
@@ -288,6 +429,10 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     const cache = this.cache();
     const ids = [...new Set(this._students.map((student) => student.entities?.todo).filter(Boolean))];
     await Promise.allSettled(ids.map(async (id) => {
+      if (hass.states[id]?.state === 'unavailable') {
+        this._todoErrors[id] = 'Stav splnenia úloh sa z EduPage zatiaľ nenačítal.';
+        return;
+      }
       const key = `todo:${id}`;
       const cached = cache.records.get(key)?.data;
       if (cached !== undefined) this._todos[id] = cached;
@@ -308,7 +453,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
         }, force, cache);
         if (generation === this._generation) this._todos[id] = data;
       } catch (error) {
-        if (generation === this._generation) this._todoErrors[id] = error?.message || 'Úlohy sa nepodarilo načítať.';
+        if (generation === this._generation) this._todoErrors[id] = 'Stav splnenia úloh sa z EduPage zatiaľ nenačítal.';
       } finally {
         if (generation === this._generation) {
           this._pendingTodos.delete(id);
@@ -324,7 +469,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     const id = student.entities?.timetable;
     const timeZone = this._hass.config.time_zone || 'UTC';
     const now = new Date();
-    const week = schoolWeek(now, timeZone);
+    const week = schoolWeek(now, timeZone, this._weekOffset);
     const events = this.eventList(id).map((event) => {
       const start = eventDate(event.start);
       const end = eventDate(event.end);
@@ -341,11 +486,25 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     // Each pupil has their own bell times. Group nearby starts (e.g. 11:45/11:50)
     // instead of mixing both schools into one set of columns.
     const starts = [...new Set(events.map((event) => event.minute))].sort((a, b) => a - b);
+    const numbersByTime = new Map();
+    for (const event of events) {
+      const match = String(event.description || '').match(/^EduPage Period: (\d+)\r?$/m);
+      if (!match) continue;
+      if (!numbersByTime.has(event.minute)) numbersByTime.set(event.minute, new Set());
+      numbersByTime.get(event.minute).add(Number(match[1]));
+    }
     const periods = [];
     for (const start of starts) {
       const previous = periods[periods.length - 1];
-      if (previous && start - previous.start <= 10) previous.starts.push(start);
-      else periods.push({ start, starts: [start] });
+      const numbers = numbersByTime.get(start) || new Set();
+      const differentPeriod = previous?.numbers.size && numbers.size &&
+        ![...numbers].some((number) => previous.numbers.has(number));
+      if (previous && start - previous.start <= 10 && !differentPeriod) {
+        previous.starts.push(start);
+        numbers.forEach((number) => previous.numbers.add(number));
+      } else {
+        periods.push({ start, starts: [start], numbers: new Set(numbers) });
+      }
     }
     periods.forEach((period) => {
       const group = events.filter((event) => period.starts.includes(event.minute));
@@ -354,6 +513,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     });
     const assignments = this.eventList(student.entities?.assignments);
     const today = dateKey(parts(now, timeZone));
+    const mobileRows = week.days.map(() => []);
     const rows = week.days.map((day, dayIndex) => {
       const dayEvents = events.filter((event) => event.day === day.key);
       let cells = '';
@@ -384,44 +544,75 @@ class EduPageSchoolBoardPanel extends HTMLElement {
           bySubject.get(key).events.push(event);
         });
         const lessons = [...bySubject.values()].map(({ subject, cancelled, events: same }) => {
-          const matches = assignments.filter((task) => {
-            const start = eventDate(task.start);
-            if (Number.isNaN(start.getTime()) || dateKey(parts(start, timeZone)) !== day.key) return false;
-            return plainText(task.summary).toLocaleLowerCase('sk').includes(subject.toLocaleLowerCase('sk')) && !/^\[Splnené\]/i.test(task.summary || '');
-          });
-          const homework = matches.find((task) => /\[DÚ\]/i.test(task.summary || ''));
+          const matches = cancelled ? [] : this.lessonWork(student, day.key, subject, same, assignments, timeZone);
+          const homework = matches.find((task) => task.kind === 'hw');
+          const exam = matches.find((task) => ['exam', 'test'].includes(task.kind));
+          const project = matches.find((task) => task.kind === 'project');
           const substitutionText = same.map((event) => String(event.description || '').split('\n')
             .filter((line) => /^(?:Suplovanie|Správa suplovania|Učiteľ\/ka podľa rozvrhu):/i.test(line.trim()))
             .join('\n')).filter(Boolean).join('\n');
           const flags = [
             !cancelled && same.some(inProgress) ? '<span class="tag now">TERAZ</span>' : '',
             cancelled ? '<span class="tag red">ODPADLO</span>' : '',
-            matches.some((task) => /\[(?:Písomka|Test|Skúšanie)\]/i.test(task.summary)) ? '<span class="tag amber">TEST</span>' : '',
+            exam ? `<span class="tag amber" title="${esc(exam.title)}">TEST</span>` : '',
+            project ? `<span class="tag amber" title="${esc(project.title)}">PROJ</span>` : '',
             substitutionText ? `<span class="tag amber substitution" title="${esc(substitutionText)}">SUPL</span>` : '',
-            homework ? `<span class="tag amber homework" title="${esc(plainText(homework.summary))}">DÚ</span>` : '',
+            homework ? `<span class="tag amber homework" title="${esc(homework.title)}">DÚ</span>` : '',
           ].join('');
           const rooms = [...new Set(same.map((event) => event.location).filter(Boolean))].join(', ');
-          const tooltip = same.map((event) => `${subject}\n${fmtTime(event.start, timeZone)}–${fmtTime(event.end, timeZone)}\n${plainText(event.description || '')}`).join('\n\n');
-          return `<div class="lesson ${cancelled ? 'cancelled' : ''}" title="${esc(tooltip)}"><abbr title="${esc(subject)}">${esc(subjectLabel(subject))}</abbr><small>${esc(rooms || (same.length > 1 ? `${same.length} skupiny` : ''))}</small>${flags ? `<span class="lesson-flags">${flags}</span>` : ''}</div>`;
+          const tooltip = same.map((event) => `${subject}\n${fmtTime(event.start, timeZone)}–${fmtTime(event.end, timeZone)}\n${plainText(String(event.description || '').replace(/^EduPage (?:Subject ID|Period): -?\d+\r?$/gm, '').trim())}`).join('\n\n');
+          return `<div class="lesson ${cancelled ? 'cancelled' : ''}" title="${esc(tooltip)}"><abbr title="${esc(subject)}">${esc(subjectLabel(subject))}</abbr><small class="lesson-room">${esc(rooms || (same.length > 1 ? `${same.length} skupiny` : ''))}</small>${flags ? `<span class="lesson-flags">${flags}</span>` : ''}</div>`;
         }).join('');
         cells += `<td colspan="${span}" class="${active ? 'active' : ''}">${lessons}</td>`;
+        const number = period.numbers.size ? [...period.numbers].sort((a,b) => a-b).join('/') : numbersByTime.size ? '—' : i + 1;
+        mobileRows[dayIndex].push(`<div class="mobile-period${active ? ' active' : ''}"><div class="mobile-period-label"><strong>${number === '—' ? 'Hodina' : number + '. hodina'}</strong>${clock(group[0].minute)}–${esc(fmtTime(new Date(Math.max(...group.map((entry) => entry.end))), timeZone))}</div><div>${lessons}</div></div>`);
         i += span;
       }
       return `<tr class="${day.key === today ? 'today' : ''}"><th scope="row" class="day-label ${day.key === today ? 'today' : ''}">${['Po', 'Ut', 'St', 'Št', 'Pi'][dayIndex]}<span>${day.day}. ${day.month}.</span></th>${cells}</tr>`;
     }).join('');
-    return `<div class="timetable-scroll" data-scroll-key="${esc(student.key)}"><table class="timetable" aria-label="Týždenný rozvrh: ${esc(student.name)}"><colgroup><col class="day-col">${periods.map(() => '<col>').join('')}</colgroup><thead><tr><th scope="col" aria-label="Deň"></th>${periods.map((period, i) => `<th scope="col" class="period-head">${i + 1}<span>${clock(period.start)}–${clock(period.end)}</span></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>${this._calendarErrors[id] ? `<p class="data-note error">${esc(this._calendarErrors[id])} Zobrazený je posledný načítaný rozvrh.</p>` : ''}`;
+    const dayIndex = this._dayIndex ?? Math.max(0, week.days.findIndex((date) => date.key === today));
+    const dayButtons = week.days.map((day, i) => `<button type="button" class="weekday" data-day="${i}" aria-pressed="${i === dayIndex}" aria-label="${['Pondelok','Utorok','Streda','Štvrtok','Piatok'][i]} ${day.day}. ${day.month}.">${['Po','Ut','St','Št','Pi'][i]}<small>${day.day}. ${day.month}.</small></button>`).join('');
+    const dayView = `<div class="timetable-mobile"><div class="weekdays" role="group" aria-label="Deň rozvrhu">${dayButtons}</div><div class="day-lessons">${mobileRows[dayIndex].join('') || '<p class="empty-state">Na tento deň nie sú v rozvrhu žiadne hodiny.</p>'}</div></div>`;
+    return `<div class="timetable-scroll" data-scroll-key="${esc(student.key)}"><table class="timetable" aria-label="Týždenný rozvrh: ${esc(student.name)}"><colgroup><col class="day-col">${periods.map(() => '<col>').join('')}</colgroup><thead><tr><th scope="col" aria-label="Deň"></th>${periods.map((period, i) => `<th scope="col" class="period-head">${period.numbers.size ? [...period.numbers].sort((a, b) => a - b).join('/') : numbersByTime.size ? '—' : i + 1}<span>${clock(period.start)}–${clock(period.end)}</span></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>${dayView}${this._calendarErrors[id] ? `<p class="data-note error">${esc(this._calendarErrors[id])} Zobrazený je posledný načítaný rozvrh.</p>` : ''}`;
   }
+
+  lessonWork(student, day, subject, lessons, timeline, timeZone) {
+    const normalize = (value) => String(value ?? '').normalize('NFD')
+      .replace(/\p{M}/gu, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+    const alias = (a, b) => !!normalize(a) && !!normalize(b) &&
+      (normalize(a) === normalize(b) || normalize(subjectLabel(String(a))) === normalize(subjectLabel(String(b))));
+    const ids = new Set(lessons.map((event) => String(event.description || '').match(/^EduPage Subject ID: (-?\d+)$/m)?.[1]).filter(Boolean));
+    const direct = (student.school_work?.fresh ? student.school_work.items || [] : [])
+      .filter((task) => task.date === day && (
+        task.subject_id != null && ids.size ? ids.has(String(task.subject_id)) :
+          [task.subject_short, task.subject].some((label) => alias(label, subject))
+      ))
+      .map((task) => ({ kind: task.kind, title: plainText(task.title) }));
+    const old = timeline.flatMap((task) => {
+      const start = eventDate(task.start);
+      const eventDay = typeof task.start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(task.start)
+        ? task.start : !Number.isNaN(start.getTime()) ? dateKey(parts(start, timeZone)) : '';
+      const summary = plainText(task.summary);
+      const match = summary.match(/^(\[Splnené\]\s*)?\[(DÚ|Písomka(?:\/skúšanie)?|Test|Skúšanie)\]\s*([^:]+):\s*(.+)$/is);
+      if (!match || eventDay !== day || !alias(match[3], subject)) return [];
+      return [{ kind: match[2].toLocaleUpperCase('sk') === 'DÚ' ? 'hw' : 'exam', title: summary, text: match[4], done: !!match[1] }];
+    });
+    const directOpen = direct.filter((row) => !old.some((prior) => prior.done && prior.kind === row.kind &&
+      normalize(prior.text) && normalize(prior.text) === normalize(row.title)));
+    return [...directOpen, ...old.filter((row) => !row.done)];
+  }
+
 
   inlineRows(rows, key, limit) {
     if (rows.length <= limit) return rows.join('');
     return `${rows.slice(0, limit).join('')}<details class="all-records" data-section="${esc(key)}"><summary>Ďalšie položky (${rows.length - limit})</summary>${rows.slice(limit).join('')}</details>`;
   }
 
-  messages(student) {
+  messages(student, limit = 10) {
     const events = attributes(this._hass, student.entities?.notifications).events || [];
     const items = (Array.isArray(events) ? events : []).filter((item) => (
       (item.text || item.description || item.title || item.name)
-      && !/(?:homework|grade|mark|test|exam)/i.test(String(item.type || item.event_type || ''))
+      && isBoardNotice(item)
     )).map((item, index) => ({ item, index, time: eventDate(item.timestamp || item.date).getTime() }))
       .sort((a, b) => {
         const aValid = Number.isFinite(a.time);
@@ -433,38 +624,48 @@ class EduPageSchoolBoardPanel extends HTMLElement {
         return aId.localeCompare(bId, undefined, { numeric: true }) || a.index - b.index;
       }).map(({ item }) => item);
     const timeZone = this._hass.config.time_zone || 'UTC';
-    const rows = items.map((item) => {
+    const rows = items.map((item, index) => {
       const text = plainText(item.text || item.description || item.title || item.name);
       const title = plainText(item.title);
-      const author = typeof (item.author || item.from) === 'object' ? (item.author || item.from).name : item.author || item.from;
+      const authorValue = item.author || item.from;
+      const author = typeof authorValue === 'object' ? authorValue?.name : authorValue;
+      const group = messageGroup(item);
+      const [glyph, tone, fallback] = noticePresentation(item, group);
       const when = item.timestamp || item.date;
       const whenDate = eventDate(when);
       const whenLabel = !Number.isNaN(whenDate.getTime()) && dateKey(parts(whenDate, timeZone)) === dateKey(parts(new Date(), timeZone)) ? fmtTime(when, timeZone) : fmtDate(when, timeZone);
-      return `<article class="message"><span class="message-dot"></span><strong class="message-author">${esc(author || 'Správa zo školy')}</strong><div class="message-text">${title && title !== text ? `<b class="message-title">${esc(title)}</b>` : ''}<p>${esc(text)}</p></div>${when ? `<time title="${esc(fmtDate(when, timeZone))} ${esc(fmtTime(when, timeZone))}">${esc(whenLabel)}</time>` : '<span></span>'}</article>`;
+      const preview = (title || text).replace(/\s+/g, ' ').trim();
+      const clipped = preview.length > 105 ? preview.slice(0, 105).trimEnd() + '…' : preview;
+      const id = item.id ?? item.event_id ?? `${when || ''}-${index}`;
+      const date = when ? `<time title="${esc(fmtDate(when, timeZone))} ${esc(fmtTime(when, timeZone))}">${esc(whenLabel)}</time>` : '<span></span>';
+      return `<details class="message" data-section="${esc(`${student.key}:message:${id}`)}"><summary><span class="message-icon ${tone}" title="${esc(fallback)}">${icon(glyph)}</span><strong class="message-author">${esc(group === 'personal' ? author || fallback : fallback)}</strong><span class="message-preview">${esc(clipped)}</span>${date}</summary><div class="message-text">${title && title !== text ? `<b class="message-title">${esc(title)}</b>` : ''}<p>${esc(text)}</p></div></details>`;
     });
-    return this.inlineRows(rows, `${student.key}:messages`, 10) || '<div class="empty-state">Žiadne posledné správy na zobrazenie.</div>';
+    return this.inlineRows(rows, `${student.key}:messages`, limit) || '<div class="empty-state">Žiadne príspevky na zobrazenie.</div>';
   }
 
   schoolWork(student) {
     const work = student.school_work;
     if (!work) return '';
     const labels = {hw: 'Domáca úloha', exam: 'Písomka', test: 'Test', project: 'Projekt', other: 'Zadanie'};
-    const items = (work.items || []).filter((item) => item.title);
     const timeZone = this._hass.config.time_zone || 'UTC';
+    const today = dateKey(parts(new Date(), timeZone));
+    const priority = (item) => !item.date ? 1 : item.date < today ? 2 : 0;
+    const items = (work.items || []).filter((item) => item.title).sort((a, b) =>
+      priority(a) - priority(b) || (priority(a) === 0 ? a.date.localeCompare(b.date) : 0));
     const rows = items.map((item) => {
       const due = item.date ? fmtDate(`${item.date}T12:00:00`, timeZone) : 'Bez pevného termínu';
       return `<article class="task task-source"><div><div class="task-main"><strong>${esc(labels[item.kind] || labels.other)}${item.subject ? ` · ${esc(item.subject)}` : ''}</strong><time>${esc(due)}</time></div><div class="task-text">${esc(item.title)}</div></div></article>`;
     });
     const stale = work.fresh ? '' : '<p class="data-note" role="status">Zoznam z EduPage sa nepodarilo obnoviť.</p>';
     return rows.length
-      ? '<p class="data-note">Zadania priamo z EduPage (bez stavu splnenia)</p>' + this.inlineRows(rows, `${student.key}:school-work`, 4) + stale
+      ? this.inlineRows(rows, `${student.key}:school-work`, 3) + stale
       : stale;
   }
 
   todos(student) {
     const id = student.entities?.todo;
     if (this._todos[id] === undefined) {
-      if (this._todoErrors[id]) return `<div class="empty-state error">${esc(this._todoErrors[id])}</div>`;
+      if (this._todoErrors[id]) return `<div class="empty-state">${esc(this._todoErrors[id])}</div>`;
       return `<div class="empty-state" role="status">${id ? '<i class="spinner"></i>Načítavam úlohy…' : 'Zoznam úloh nie je dostupný.'}</div>`;
     }
     const timeZone = this._hass.config.time_zone || 'UTC';
@@ -517,26 +718,63 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     return `<div class="metric">${icon(glyph)}<div class="metric-content"><div class="metric-label">${esc(label)}</div><div class="metric-value">${esc(textState(this._hass, student.entities?.[key]))}</div></div></div>`;
   }
 
-  async loadCanteen() {
-    if (this._menuLoading) return;
-    const entityId = this._students.find((item) => item.entities?.canteen)?.entities.canteen;
-    if (!entityId) {
-      this._menuError = 'Kalendár jedálne nie je dostupný.';
-      this.render();
-      return;
-    }
+
+  sourceDetails(student, key, label, render, inline = false) {
+    const id = student.entities?.[key];
+    if (!id) return '';
+    const entity = this._hass.states[id];
+    const attrs = entity?.attributes;
+    const available = !!attrs && !attrs.data_stale && entity.state !== 'unavailable' && (entity.state !== 'unknown' || !!attrs.as_of);
+    const rows = available ? render(attrs, entity.state) : '';
+    const body = rows || (available ? '<div class="empty-state">Za toto obdobie nie sú záznamy.</div>' : '<div class="empty-state">Tento zdroj údajov nie je dostupný.</div>');
+    if (inline) return `<div class="inline-source"><h4>${esc(label)}</h4><div>${body}</div></div>`;
+    return `<details class="section source-detail" data-section="${esc(student.key)}:${key}"><summary>${esc(label)}</summary><div class="section-body">${body}</div></details>`;
+  }
+
+  additionalSchoolDetails(student, group) {
+    const item = (meta, body) => `<div class="school-fact"><small>${esc(meta)}</small><div>${esc(body)}</div></div>`;
+    const monthDay = (day) => day ? day.split('-').reverse().join('.') : '';
+    const assessments = {isactive:'Aktívne sa zapája', helpsclassmates:'Pomáha spolužiakom', workshard:'Pracuje usilovne', finishjob:'Dokončuje úlohy', goodcooperation:'Dobre spolupracuje', diligent:'Je usilovný/á'};
+    const attendance = () => this.sourceDetails(student, 'attendance_totals', 'Absencia podľa EduPage', (a, state) =>
+      item(a.as_of ? 'Stav k ' + monthDay(a.as_of) : '', [
+        'Vymeškané hodiny: ' + (state === 'unknown' ? '—' : state), 'Ospravedlnené: ' + (a.excused_lessons ?? '—'),
+        'Neospravedlnené: ' + (a.unexcused_lessons ?? '—'),
+      ].join(' · ')),
+      true
+    ) + this.sourceDetails(student, 'arrival_history', 'Príchody a odchody za 30 dní', (a) =>
+      (a.items || []).map((r) => item(monthDay(r.date), 'Príchod ' + (r.arrival ?? '—') + ' · Odchod ' + (r.departure ?? '—'))).join('')
+    );
+    const grades = () => this.sourceDetails(student, 'text_assessments', 'Pochvaly a slovné hodnotenia', (a) =>
+      (a.items || []).map((r) => item([monthDay(r.date), r.subject].filter(Boolean).join(' · '), assessmentLabel(r, assessments))).join('')
+    );
+    return group === 'grades' ? grades() : attendance();
+  }
+
+
+  async loadCanteen(force = false) {
+    const entityId = this.selectedStudent()?.entities?.canteen;
+    if (!entityId) return;
     const generation = this._generation;
     const hass = this._hass;
+    const timeZone = hass.config.time_zone || 'UTC';
+    const now = new Date();
+    const today = parts(now, timeZone);
+    const day = dateKey(today);
+    const same = this._menuEntity === entityId && this._menuDate === day;
+    if (same && (this._menuLoading || (!force && (this._menuItems || this._menuError)))) return;
+    const request = ++this._menuRequest;
+    const current = () => generation === this._generation && request === this._menuRequest;
+    this._menuEntity = entityId;
+    this._menuDate = day;
+    this._menuItems = null;
     this._menuLoading = true;
     this._menuError = '';
     this.render();
-    const timeZone = this._hass.config.time_zone || 'UTC';
-    const today = parts(new Date(), timeZone);
+    const startDate = schoolWeek(now, timeZone).start;
     const end = new Date(Date.UTC(today.year, today.month - 1, today.day + 14));
-    const startDate = localMidnightISO(today.year, today.month, today.day, timeZone);
     const endDate = localMidnightISO(end.getUTCFullYear(), end.getUTCMonth() + 1, end.getUTCDate(), timeZone);
     try {
-      const items = await this.readRecord(`canteen:${entityId}:${dateKey(today)}`, async () => {
+      const items = await this.readRecord(`canteen:${entityId}:${day}`, async () => {
         const result = await hass.callWS({
           type: 'call_service', domain: 'calendar', service: 'get_events',
           target: { entity_id: entityId }, return_response: true,
@@ -544,38 +782,83 @@ class EduPageSchoolBoardPanel extends HTMLElement {
         });
         const response = result?.response || result || {};
         const items = response[entityId];
-        if (!Array.isArray(items) && !Array.isArray(items?.events)) throw new Error('Home Assistant nevrátil jedálny lístok.');
+        if (!Array.isArray(items) && !Array.isArray(items?.events)) throw new Error('Jedálny lístok nie je dostupný.');
         return Array.isArray(items) ? items : items.events;
-      });
-      if (generation === this._generation) this._menuItems = items;
+      }, force);
+      if (current()) this._menuItems = items;
     } catch (error) {
-      if (generation !== this._generation) return;
-      this._menuError = error?.message || 'Jedálny lístok sa nepodarilo načítať.';
+      if (current()) this._menuError = 'Jedálny lístok sa zatiaľ nepodarilo načítať.';
     } finally {
-      if (generation === this._generation) {
+      if (current()) {
         this._menuLoading = false;
         this.render();
       }
     }
   }
 
-  canteenModal() {
-    if (!this._menuOpen) return '';
-    let body = '';
-    if (this._menuLoading) body = '<div class="empty-state" role="status"><i class="spinner"></i>Načítavam jedálny lístok…</div>';
-    else if (this._menuError) body = `<div class="empty-state error" role="status">${esc(this._menuError)}</div>`;
-    else {
-      const timeZone = this._hass.config.time_zone || 'UTC';
-      const grouped = new Map();
-      for (const item of [...(this._menuItems || [])].sort((a, b) => eventDate(a.start) - eventDate(b.start))) {
-        const key = dateKey(parts(item.start, timeZone));
-        if (!grouped.has(key)) grouped.set(key, { date: item.start, meals: [] });
-        grouped.get(key).meals.push(item);
-      }
-      body = grouped.size ? [...grouped.values()].map(({ date, meals }) => `<section class="menu-day"><h3>${esc(fmtDate(date, timeZone, { weekday: 'long', day: 'numeric', month: 'long' }))}</h3>${meals.map((meal) => `<div class="menu-meal"><strong>${esc(meal.summary || 'Jedlo')}</strong><span>${esc(plainText(meal.description || meal.message || ''))}</span></div>`).join('')}</section>`).join('') : '<div class="empty-state">Jedálny lístok zatiaľ nie je zverejnený.</div>';
+  canteenSection(student) {
+    const id = student.entities?.canteen;
+    if (!id) return '';
+    const now = new Date();
+    const tz = this._hass.config.time_zone || 'UTC';
+    const today = dateKey(parts(now, tz));
+    const groups = new Map();
+    const attrs = attributes(this._hass, student.entities?.notifications);
+    const pickups = new Map();
+    for (const stamp of attrs.meal_pickups || []) {
+      const match = String(stamp).match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::\d{2})?$/);
+      if (!match) continue;
+      if (!pickups.has(match[1])) pickups.set(match[1], new Set());
+      pickups.get(match[1]).add(match[2]);
     }
-    return `<div class="menu-modal" data-action="close-menu" role="presentation"><section class="menu-dialog" role="dialog" aria-modal="true" aria-labelledby="canteen-title"><header class="menu-dialog-head"><h2 id="canteen-title">Jedálny lístok</h2><button class="icon-button" data-action="close-menu" aria-label="Zavrieť jedálny lístok">×</button></header><div class="menu-days">${body}</div></section></div>`;
+    const label = (day) => fmtDate(day + 'T12:00:00Z', 'UTC', {weekday:'long', day:'numeric', month:'long'});
+    const taken = (day) => pickups.has(day) ? `<span class="canteen-pickup">Prevzatie ${[...pickups.get(day)].sort().map(esc).join(', ')}</span>` : '';
+    let content = '<p class="empty-state">Načítavam jedálny lístok…</p>';
+    if (this._menuEntity === id && this._menuError) {
+      content = '<p class="empty-state error">Jedálny lístok sa zatiaľ nepodarilo načítať. <button type="button" class="weekday" data-canteen-retry>Skúsiť znova</button></p>';
+    } else if (this._menuEntity === id && !this._menuLoading && Array.isArray(this._menuItems)) {
+      for (const item of this._menuItems) {
+        const raw = item.start?.date || item.start;
+        const stamp = eventDate(item.start);
+        if (!Number.isFinite(stamp.getTime())) continue;
+        const day = typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : dateKey(parts(stamp, tz));
+        if (!groups.has(day)) groups.set(day, []);
+        groups.get(day).push(item);
+      }
+      const currentWeek = schoolWeek(now, tz);
+      const key = `calendar:${student.entities?.timetable}:${currentWeek.start}:${currentWeek.end}`;
+      const schedule = this._weekOffset === 0 ? this.eventList(student.entities?.timetable) : this.cache().records.get(key)?.data || [];
+      const ends = schedule.flatMap((lesson) => {
+        const start = eventDate(lesson.start);
+        const end = eventDate(lesson.end);
+        if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start ||
+          /^\[Odpadlo\]/i.test(lesson.summary || '') || /\b(?:kruzok|skolsky klub|skd|druzina)\b/i.test(String(lesson.summary || '').normalize('NFD').replace(/\p{M}/gu, '')) ||
+          dateKey(parts(start, tz)) !== today) return [];
+        return [end.getTime()];
+      });
+      const afterLessons = ends.length > 0 && now.getTime() >= Math.max(...ends);
+      const days = [...groups.keys()].sort();
+      const featured = days.find((day) => afterLessons ? day > today : day >= today);
+      const repeatToday = featured && featured !== today && pickups.has(today)
+        ? `<p class="canteen-record">Dnes · ${taken(today)}</p>` : '';
+      const card = (day) => {
+        const meals = groups.get(day) || [];
+        return `<section class="canteen-day"><div class="canteen-day-heading"><strong>${esc(label(day))}</strong>${taken(day)}</div>
+          ${meals.length ? meals.map((meal) => `<div class="canteen-menu-row"><b>${esc(meal.summary || 'Jedlo')}</b><div>${esc(plainText(meal.description || meal.message || ''))}</div></div>`).join('')
+            : '<p class="data-note">Menu nie je zverejnené.</p>'}</section>`;
+      };
+      const [year, month, dayOfMonth] = (featured || today).split('-').map(Number);
+      const date = new Date(Date.parse(localMidnightISO(year, month, dayOfMonth, tz)) + 12 * 3600000);
+      const menuWeek = schoolWeek(date,tz);
+      const weekDays = menuWeek.days.map((d) => d.key);
+      const earlier = [...pickups.keys()].filter((day) => !weekDays.includes(day) && day <= today).sort().reverse();
+      const history = earlier.length ? `<details class="canteen-history" data-section="${esc(student.key)}:canteen-history"><summary>Staršie záznamy prevzatia</summary>${earlier.map((day) => `<p class="canteen-record">${esc(label(day))} · ${taken(day)}</p>`).join('')}</details>` : '';
+      const week = `<details class="canteen-week" data-section="${esc(student.key)}:canteen-week"><summary>Celý týždeň <small>${weekDays[0].slice(8)}. ${weekDays[0].slice(5,7)}. – ${weekDays[4].slice(8)}. ${weekDays[4].slice(5,7)}.</small></summary>${weekDays.map(card).join('')}</details>`;
+      content = (featured ? `<p class="canteen-eyebrow">${featured === today ? 'Dnes' : 'Najbližší deň s menu'}</p>${card(featured)}${repeatToday}` : '<p class="empty-state">Najbližšie menu zatiaľ nie je zverejnené.</p>') + week + history;
+    }
+    return `<details class="section canteen-section" data-section="${esc(student.key)}:canteen" data-canteen><summary class="canteen-heading">${icon('food')}<span>Jedálny lístok</span></summary><div class="canteen-body">${content}</div></details>`;
   }
+
 
   attendance(student) {
     const id = student.entities?.attendance;
@@ -589,28 +872,77 @@ class EduPageSchoolBoardPanel extends HTMLElement {
 
   studentCard(student) {
     const timeZone = this._hass.config.time_zone || 'UTC';
-    const days = schoolWeek(new Date(), timeZone).days;
-    const chips = [['open_homework', 'nesplnené DÚ', 'homework'], ['upcoming_exams', 'písomky', 'exam'], ['timetable_changes', 'zmeny', 'change']].map(([key, label, kind]) => {
-      const value = Number(textState(this._hass, student.entities?.[key], '0'));
-      const text = key === 'upcoming_exams' ? (value === 1 ? 'písomka' : value < 5 ? 'písomky' : 'písomiek') : key === 'timetable_changes' ? (value === 1 ? 'zmena' : value < 5 ? 'zmeny' : 'zmien') : value === 1 ? 'nesplnená DÚ' : label;
-      return value > 0 ? `<span class="summary-chip ${kind}"><strong>${value}</strong><span>${text}</span></span>` : '';
-    }).join('');
-    const sectionHead = (name, glyph, suffix = '') => `<div class="section-head"><h3>${icon(glyph)}${name}</h3>${suffix ? `<small>${suffix}</small>` : ''}</div>`;
-    const className = (student.class_names || [])[0];
-    const studentIds = Object.values(student.entities || {}).flatMap((value) => Array.isArray(value) ? value.map((subject) => subject.entity_id) : [value]).filter(Boolean);
-    const stale = studentIds.some((id) => attributes(this._hass, id).data_stale);
+    const days = schoolWeek(new Date(), timeZone, this._weekOffset).days;
+    const week = `<div class="week-controls"><button type="button" data-week="-1" aria-label="Predošlý týždeň">‹</button><small>${days[0].day}. ${days[0].month}. – ${days[4].day}. ${days[4].month}.</small><button type="button" data-week="1" aria-label="Ďalší týždeň">›</button></div>`;
+    const sectionHead = (name, glyph, action = '') => `<div class="section-head"><h3>${icon(glyph)}${name}</h3>${action}</div>`;
+    const major = ['timetable', 'assignments', 'todo', 'notifications'];
+    const stale = major.some((key) => attributes(this._hass, student.entities?.[key]).data_stale) ||
+      (student.entities?.subjects || []).some((subject) => attributes(this._hass, subject.entity_id).data_stale);
     const assignmentId = student.entities?.assignments;
-    const assignmentNote = this._calendarErrors[assignmentId]
-      ? `<p class="data-note error" role="status">Označenia DÚ a písomiek sa nepodarilo načítať. ${esc(this._calendarErrors[assignmentId])}</p>`
-      : assignmentId && this._events[assignmentId] === undefined && this._pendingCalendars.has(assignmentId)
-        ? '<p class="data-note" role="status"><i class="spinner"></i>Načítavam označenia DÚ a písomiek…</p>' : '';
-    return `<article class="student" aria-label="${esc(student.name)}"><header class="student-head"><div class="student-id"><h2>${esc(student.name)}</h2>${className ? `<p>${esc(className)}</p>` : ''}<div class="school-domain">${esc(student.school_domain || 'EduPage')}</div></div><div class="summary-chips">${chips}</div></header>
-      ${stale ? '<div class="data-note">Niektoré údaje sú z posledného úspešného načítania.</div>' : ''}
-      <section class="section timetable-section">${sectionHead('Rozvrh hodín', 'calendar', `${days[0].day}. ${days[0].month}. – ${days[4].day}. ${days[4].month}.`)}${this.schedule(student)}${assignmentNote}</section>
-      <section class="section messages-section">${sectionHead('Posledné správy', 'mail')}<div class="section-body">${this.messages(student)}</div></section>
-      <div class="two-panels"><section class="section tasks-section">${sectionHead('Úlohy', 'tasks')}<div class="section-body">${this.schoolWork(student)}${this.todos(student)}</div></section><section class="section grades-section">${sectionHead('Známky', 'grades')}<div class="section-body">${this.grades(student)}</div></section></div>
-      <div class="extras">${this.metric(student, 'timetable_changes', 'Suplovanie / zmeny', 'swap')}${this.metric(student, 'next_ringing', 'Najbližšie zvonenie', 'clock')}${this.metric(student, 'missing_teachers', 'Chýbajúci učitelia', 'people')}${this.attendance(student)}<div class="metric">${icon('chart')}<div class="metric-content"><div class="metric-label">Priemer známok</div><div class="term-values"><strong>${esc(textState(this._hass, student.entities?.term_first))}<small>1. polrok</small></strong><strong>${esc(textState(this._hass, student.entities?.term_second))}<small>2. polrok</small></strong></div></div></div></div></article>`;
+    const assignmentNote = !student.school_work?.fresh && this._calendarErrors[assignmentId]
+      ? `<p class="data-note error" role="status">Označenia DÚ a písomiek sa nepodarilo načítať. ${esc(this._calendarErrors[assignmentId])}</p>` : '';
+    const detail = (key, title, glyph, body) => `<details class="detail-group" data-section="${esc(student.key)}:${key}"><summary>${icon(glyph)}<span>${title}</span></summary><div class="detail-content">${body}</div></details>`;
+    const term = `<div class="term-values"><strong>${esc(textState(this._hass, student.entities?.term_first))}<small>1. polrok</small></strong><strong>${esc(textState(this._hass, student.entities?.term_second))}<small>2. polrok</small></strong></div>`;
+    return `<article class="student" data-student="${esc(student.key)}" aria-label="${esc(student.name)}">
+      ${stale ? '<p class="data-note stale-note">Niektoré údaje sú z posledného úspešného načítania.</p>' : ''}
+      <div class="board-column board-left">
+        <section class="section timetable-section">${sectionHead('Rozvrh hodín','calendar',week)}${this.schedule(student)}${assignmentNote}</section>
+        ${this.canteenSection(student)}
+        <section class="section messages-section">${sectionHead('Nástenka','mail')}<div class="section-body">${this.messages(student, 3)}</div></section>
+      </div>
+      <div class="board-column board-right">
+        <section class="section tasks-section">${sectionHead('Najbližšie úlohy','tasks')}<div class="section-body">${this.taskOverview(student)}</div></section>
+        <section class="section attendance-section always-visible">${sectionHead('Dochádzka','clock')}<div class="section-body">${this.attendance(student)}${this.metric(student,'lesson_attendance','Záznamy absencie za 30 dní (nie hodiny)','calendar')}${this.additionalSchoolDetails(student,'attendance')}</div></section>
+        <section class="section substitutions-section always-visible">${sectionHead('Suplovanie a zvonenie','swap')}<div class="section-body">${this.metric(student,'timetable_changes','Suplovanie / zmeny','swap')}${this.metric(student,'next_ringing','Najbližšie zvonenie','clock')}${this.metric(student,'missing_teachers','Chýbajúci učitelia','people')}</div></section>
+        <section class="section school-details">
+          ${detail('grades','Známky a hodnotenia','grades', `<div class="grades-section">${this.grades(student)}${term}${this.additionalSchoolDetails(student,'grades')}</div>`)}
+        </section>
+      </div>
+    </article>`;
   }
+
+  selectedStudent() {
+    return this._students.find((student) => student.key === this.cache().selectedPupil) || this._students[0];
+  }
+
+  selectPupil(key) {
+    if (!this._students.some((student) => student.key === key)) return;
+    this.cache().selectedPupil = key;
+    this.render();
+  }
+
+  selectTimetableDay(day) {
+    if (!Number.isInteger(day) || day < 0 || day > 4) return;
+    this._dayIndex = day;
+    this.render();
+  }
+
+  changeWeek(delta) {
+    if (delta !== 1 && delta !== -1) return;
+    this._weekOffset += delta;
+    this._dayIndex = 0;
+    this._events = {};
+    this._calendarErrors = {};
+    this._pendingCalendars = new Set();
+    this.loadCalendars();
+  }
+
+  pupilNavigation() {
+    const selected = this.selectedStudent();
+    if (!selected) return '';
+    if (this._students.length === 1) return `<span class="pupil-name">${esc(selected.name)}</span>`;
+    return `<nav class="pupil-navigation" aria-label="Prejsť na profil">${this._students.map((student) =>
+      `<button type="button" class="pupil-link" data-pupil="${esc(student.key)}" aria-pressed="${student === selected}">${esc(student.name)}</button>`).join('')}</nav>`;
+  }
+
+  taskOverview(student) {
+    const direct = this.schoolWork(student);
+    const tracked = this.todos(student);
+    return student.school_work?.items?.length && student.entities?.todo && !student.school_work.items.some((item) => item.title && item.kind === 'hw')
+      ? direct + `<details class="all-records tracked-tasks" data-section="${esc(student.key)}:tracked"><summary>Stav splnenia úloh</summary>${tracked}</details>`
+      : direct + tracked;
+  }
+
 
   render() {
     if (!this._hass) return;
@@ -618,6 +950,9 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     this._seenStates = new Map(this.relevantIds().map((id) => [id, this._hass.states[id]]));
     const focused = this.shadowRoot.activeElement;
     const focusedAction = focused?.dataset?.action;
+    const focusedPupil = focused?.dataset?.pupil;
+    const focusedDay = focused?.dataset?.day;
+    const focusedWeek = focused?.dataset?.week;
     const focusedSection = focused?.tagName === 'SUMMARY' ? focused.parentElement.dataset.section : null;
     const scrolls = new Map([...this.shadowRoot.querySelectorAll('[data-scroll-key]')].map((element) => [element.dataset.scrollKey, element.scrollLeft]));
     const open = new Set([...this.shadowRoot.querySelectorAll('details[open]')].map((detail) => detail.dataset.section));
@@ -625,19 +960,32 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     const cache = this.cache();
     const failed = this._error || Object.values(this._calendarErrors).some(Boolean) || Object.values(this._todoErrors).some(Boolean);
     const status = busy ? 'Načítavam údaje…' : failed ? 'Niektoré údaje sa nenačítali' : cache.mappingAt ? `Panel obnovený ${fmtTime(cache.mappingAt, this._timeZone || 'UTC')}` : '';
-    const content = this._students.length ? this._students.map((student) => this.studentCard(student)).join('') : `<div class="board-notice" role="status">${this._error ? esc(this._error) : this._mappingLoading ? '<i class="spinner"></i>Načítavam účty EduPage…' : 'Nie je načítaný žiadny účet EduPage. Skontrolujte integráciu v Nastaveniach → Zariadenia a služby.'}</div>`;
-    this.shadowRoot.innerHTML = `<style>${STYLES}</style><header class="topbar"><div class="page-title">${this._narrow ? `<button class="icon-button" data-action="menu" aria-label="Otvoriť navigáciu Home Assistanta">${icon('menu')}</button>` : ''}<h1>Školská nástenka</h1></div><div class="top-actions"><div class="top-meta"><time>${esc(fmtDate(new Date(), this._timeZone || 'UTC', { weekday: 'long', day: 'numeric', month: 'long' }))}</time><span role="status">${esc(status)}</span></div><button class="icon-button menu-button" data-action="canteen" aria-label="Otvoriť jedálny lístok" title="Jedálny lístok">${icon('food')}<span>Jedálny lístok</span></button><button class="icon-button ${busy ? 'busy' : ''}" data-action="refresh" aria-label="Obnoviť údaje" title="Obnoviť údaje" ${busy ? 'disabled' : ''}>${icon('refresh')}</button></div></header><main class="board ${this._students.length === 1 ? 'single' : ''}">${this._error && this._students.length ? `<div class="board-notice error">${esc(this._error)}</div>` : ''}${content}</main>${this.canteenModal()}`;
+    const selected = this.selectedStudent();
+    const content = selected ? this.studentCard(selected) : `<div class="board-notice" role="status">${this._error ? esc(this._error) : this._mappingLoading ? '<i class="spinner"></i>Načítavam účty EduPage…' : 'Nie je načítaný žiadny účet EduPage. Skontrolujte integráciu v Nastaveniach → Zariadenia a služby.'}</div>`;
+    this.shadowRoot.innerHTML = `<style>${STYLES}</style><header class="topbar"><div class="page-title">${this._narrow ? `<button class="icon-button" data-action="menu" aria-label="Otvoriť navigáciu Home Assistanta">${icon('menu')}</button>` : ''}<h1>Školská nástenka</h1></div>${this.pupilNavigation()}<div class="top-actions"><div class="top-meta"><time>${esc(fmtDate(new Date(), this._timeZone || 'UTC', { weekday: 'long', day: 'numeric', month: 'long' }))}</time><span role="status">${esc(status)}</span></div><button class="icon-button ${busy ? 'busy' : ''}" data-action="refresh" aria-label="Obnoviť údaje" title="Obnoviť údaje" ${busy ? 'disabled' : ''}>${icon('refresh')}</button></div></header><main class="board">${this._error && this._students.length ? `<div class="board-notice error">${esc(this._error)}</div>` : ''}${content}</main>`;
     this.shadowRoot.querySelectorAll('details').forEach((detail) => {
       detail.open = open.has(detail.dataset.section);
       if (focusedSection === detail.dataset.section) detail.querySelector('summary')?.focus({ preventScroll: true });
     });
     this.shadowRoot.querySelectorAll('[data-scroll-key]').forEach((element) => { element.scrollLeft = scrolls.get(element.dataset.scrollKey) || 0; });
     if (focusedAction) this.shadowRoot.querySelector(`[data-action="${focusedAction}"]`)?.focus({ preventScroll: true });
+    this.shadowRoot.querySelectorAll('[data-pupil]').forEach((link) => {
+      if (focusedPupil === link.dataset.pupil) link.focus({ preventScroll: true });
+      link.addEventListener('click', () => this.selectPupil(link.dataset.pupil));
+    });
+    this.shadowRoot.querySelectorAll('[data-day]').forEach((button) => {
+      if (focusedDay === button.dataset.day) button.focus({ preventScroll: true });
+      button.addEventListener('click', () => this.selectTimetableDay(Number(button.dataset.day)));
+    });
+    this.shadowRoot.querySelectorAll('[data-week]').forEach((button) => {
+      if (focusedWeek === button.dataset.week) button.focus({ preventScroll: true });
+      button.addEventListener('click', () => this.changeWeek(Number(button.dataset.week)));
+    });
     this.shadowRoot.querySelector('[data-action="refresh"]')?.addEventListener('click', () => this.load(true));
-    this.shadowRoot.querySelector('[data-action="canteen"]')?.addEventListener('click', () => { this._menuOpen = true; this.render(); this.loadCanteen(); });
-    this.shadowRoot.querySelectorAll('[data-action="close-menu"]').forEach((element) => element.addEventListener('click', (event) => {
-      if (event.target === element || element.tagName === 'BUTTON') { this._menuOpen = false; this.render(); }
-    }));
+    this.shadowRoot.querySelector('[data-canteen]')?.addEventListener('toggle', (event) => {
+      if (event.target.open && event.target.isConnected) this.loadCanteen();
+    });
+    this.shadowRoot.querySelector('[data-canteen-retry]')?.addEventListener('click', () => this.loadCanteen(true));
     this.shadowRoot.querySelector('[data-action="menu"]')?.addEventListener('click', () => this.dispatchEvent(new CustomEvent('hass-toggle-menu', { bubbles: true, composed: true })));
   }
 }
