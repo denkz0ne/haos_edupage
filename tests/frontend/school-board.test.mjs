@@ -427,3 +427,30 @@ test('school homework is shown even when the notifications already contain some 
   assert.match(panel.schoolWork(pupil), /Practice writing/);
   assert.match(panel.schoolWork(pupil), /Page 44 exercise/);
 });
+
+test('only the currently running subject in a shared timetable cell gets the now badge', () => {
+  const panel = new (createEnvironment('2026-10-06T08:20:00Z'))();
+  panel._hass = {config: {time_zone: 'Europe/Bratislava'}, states:{}};
+  const pupil = student('a');
+  panel._events['calendar.a'] = [
+    lesson('06', 10, '00', 45, 'Matematika'),
+    lesson('06', 10, '00', 15, 'Dejepis'),
+  ];
+  const html = panel.schedule(pupil);
+  assert.equal((html.match(/class="tag now"/g) || []).length, 1);
+});
+
+test('bursts of HA entity updates render once per frame with the latest state', () => {
+  const panel = new (createEnvironment())();
+  const frames = [];
+  let renders = 0;
+  panel._hass = {config: {time_zone: 'Europe/Bratislava'}, states: {}};
+  panel.render = () => {renders += 1;};
+  const frame = (callback) => frames.push(callback);
+  panel.queueRender(frame);
+  panel.queueRender(frame);
+  assert.equal(frames.length, 1);
+  assert.equal(renders, 0);
+  frames[0]();
+  assert.equal(renders, 1);
+});

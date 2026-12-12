@@ -7,10 +7,15 @@ const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[char]));
 const eventDate = (value) => new Date(value?.dateTime || value?.date || value);
-const parts = (value, timeZone) => Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-  timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit',
-  minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-}).formatToParts(eventDate(value)).filter((part) => part.type !== 'literal').map(({ type, value: v }) => [type, Number(v)]));
+const PART_FORMATTERS = new Map();
+const parts = (value, timeZone) => {
+  if (!PART_FORMATTERS.has(timeZone)) PART_FORMATTERS.set(timeZone, new Intl.DateTimeFormat('en-US', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit',
+    minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }));
+  return Object.fromEntries(PART_FORMATTERS.get(timeZone).formatToParts(eventDate(value))
+    .filter((part) => part.type !== 'literal').map(({ type, value: v }) => [type, Number(v)]));
+};
 const dateKey = (p) => `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
 const fmtDate = (value, timeZone, options = { day: 'numeric', month: 'numeric' }) => {
   const date = eventDate(value);
@@ -129,13 +134,15 @@ class EduPageSchoolBoardPanel extends HTMLElement {
   }
 
   connectedCallback() {
-    this._timer = window.setInterval(() => this.render(), 60000);
+    this._timer = window.setInterval(() => this.queueRender(), 60000);
     this._refreshTimer = window.setInterval(() => this.load(true), REFRESH_MS);
   }
 
   disconnectedCallback() {
     window.clearInterval(this._timer);
     window.clearInterval(this._refreshTimer);
+    if (this._frame != null) window.cancelAnimationFrame?.(this._frame);
+    this._frame = null;
   }
 
   set narrow(value) { this._narrow = value; this.render(); }
@@ -166,8 +173,17 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       this._loaded = true;
       this.load();
     } else if (this._timeZone !== value.config.time_zone || this.relevantIds().some((id) => this._seenStates.get(id) !== value.states[id])) {
-      this.render();
+      this.queueRender();
     }
+  }
+
+  queueRender(schedule = window.requestAnimationFrame?.bind(window)) {
+    if (!schedule) return this.render();
+    if (this._frame != null) return;
+    this._frame = schedule(() => {
+      this._frame = null;
+      this.render();
+    });
   }
 
   cache() {
@@ -336,7 +352,6 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       const durations = group.map((event) => Math.round((event.end - event.start) / 60000)).sort((a, b) => a - b);
       period.end = period.start + Math.min(45, durations[Math.floor(durations.length / 2)] || 45);
     });
-    const usable = events.filter((event) => !/^\[Odpadlo\]/i.test(event.summary || ''));
     const assignments = this.eventList(student.entities?.assignments);
     const today = dateKey(parts(now, timeZone));
     const rows = week.days.map((day, dayIndex) => {
@@ -358,7 +373,8 @@ class EduPageSchoolBoardPanel extends HTMLElement {
         }));
         while (i + span < periods.length && periods[i + span].start < latestEnd
           && !dayEvents.some((event) => periods[i + span].starts.includes(event.minute))) span += 1;
-        const active = group.some((event) => usable.includes(event) && now >= event.start && now < event.end);
+        const inProgress = (event) => !/^\[Odpadlo\]/i.test(event.summary || '') && now >= event.start && now < event.end;
+        const active = group.some(inProgress);
         const bySubject = new Map();
         group.forEach((event) => {
           const subject = plainText(event.summary || event.message || 'Hodina').replace(/^\[Odpadlo\]\s*/i, '');
@@ -378,7 +394,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
             .filter((line) => /^(?:Suplovanie|Správa suplovania|Učiteľ\/ka podľa rozvrhu):/i.test(line.trim()))
             .join('\n')).filter(Boolean).join('\n');
           const flags = [
-            active && !cancelled ? '<span class="tag now">TERAZ</span>' : '',
+            !cancelled && same.some(inProgress) ? '<span class="tag now">TERAZ</span>' : '',
             cancelled ? '<span class="tag red">ODPADLO</span>' : '',
             matches.some((task) => /\[(?:Písomka|Test|Skúšanie)\]/i.test(task.summary)) ? '<span class="tag amber">TEST</span>' : '',
             substitutionText ? `<span class="tag amber substitution" title="${esc(substitutionText)}">SUPL</span>` : '',
@@ -603,7 +619,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     const busy = this._mappingLoading || this._pendingCalendars.size > 0 || this._pendingTodos.size > 0;
     const cache = this.cache();
     const failed = this._error || Object.values(this._calendarErrors).some(Boolean) || Object.values(this._todoErrors).some(Boolean);
-    const status = busy ? 'Načítavam údaje…' : failed ? 'Niektoré údaje sa nenačítali' : cache.mappingAt ? `Načítané ${fmtTime(cache.mappingAt, this._timeZone || 'UTC')}` : '';
+    const status = busy ? 'Načítavam údaje…' : failed ? 'Niektoré údaje sa nenačítali' : cache.mappingAt ? `Panel obnovený ${fmtTime(cache.mappingAt, this._timeZone || 'UTC')}` : '';
     const content = this._students.length ? this._students.map((student) => this.studentCard(student)).join('') : `<div class="board-notice" role="status">${this._error ? esc(this._error) : this._mappingLoading ? '<i class="spinner"></i>Načítavam účty EduPage…' : 'Nie je načítaný žiadny účet EduPage. Skontrolujte integráciu v Nastaveniach → Zariadenia a služby.'}</div>`;
     this.shadowRoot.innerHTML = `<style>${STYLES}</style><header class="topbar"><div class="page-title">${this._narrow ? `<button class="icon-button" data-action="menu" aria-label="Otvoriť navigáciu Home Assistanta">${icon('menu')}</button>` : ''}<h1>Školská nástenka</h1></div><div class="top-actions"><div class="top-meta"><time>${esc(fmtDate(new Date(), this._timeZone || 'UTC', { weekday: 'long', day: 'numeric', month: 'long' }))}</time><span role="status">${esc(status)}</span></div><button class="icon-button menu-button" data-action="canteen" aria-label="Otvoriť jedálny lístok" title="Jedálny lístok">${icon('food')}<span>Jedálny lístok</span></button><button class="icon-button ${busy ? 'busy' : ''}" data-action="refresh" aria-label="Obnoviť údaje" title="Obnoviť údaje" ${busy ? 'disabled' : ''}>${icon('refresh')}</button></div></header><main class="board ${this._students.length === 1 ? 'single' : ''}">${this._error && this._students.length ? `<div class="board-notice error">${esc(this._error)}</div>` : ''}${content}</main>${this.canteenModal()}`;
     this.shadowRoot.querySelectorAll('details').forEach((detail) => {
