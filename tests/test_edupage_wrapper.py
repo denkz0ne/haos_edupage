@@ -155,3 +155,26 @@ async def test_switch_to_child_is_noop_for_non_parent_accounts():
     switched = await _wrapper(api).switch_to_child(42)
 
     assert switched is False
+
+async def test_school_work_does_not_read_an_unverified_pupil():
+    from datetime import date
+    from types import SimpleNamespace
+    api = MagicMock()
+    api.subdomain = "test-school"
+    api.get_selected_child.return_value = SimpleNamespace(person_id=12, subdomain="test-school")
+    wrapper = _wrapper(api)
+    with pytest.raises(UpdateFailed, match="pupil"):
+        await wrapper.get_school_work(42, date(2026, 12, 12), date(2026, 12, 26))
+    api.get_homework.assert_not_called()
+
+
+async def test_school_work_uses_the_bounded_range_for_verified_pupil():
+    from datetime import date
+    from types import SimpleNamespace
+    api = MagicMock()
+    api.subdomain = "test-school"
+    api.get_selected_child.return_value = SimpleNamespace(person_id=42, subdomain="test-school")
+    api.get_homework.return_value = []
+    start, end = date(2026, 12, 12), date(2026, 12, 26)
+    assert await _wrapper(api).get_school_work(42, start, end) == []
+    api.get_homework.assert_called_once_with(start, end)

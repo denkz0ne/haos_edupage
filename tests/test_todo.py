@@ -160,3 +160,9 @@ def test_entity_is_read_only_and_uses_student_device(coordinator):
     assert entity.device_info["identifiers"] == {(DOMAIN, "1")}
     assert entity.device_info["name"] == "EduPage - Max Example"
     assert entity.name == "[ME] DÚ"
+
+def test_todo_includes_assignment_publication_timestamp(coordinator):
+    item = _event(19)
+    item.timestamp = datetime(2026, 9, 18, 8, 30)
+    coordinator.data["notifications"] = [item]
+    assert "Zadan\u00e9: 2026-09-18T08:30:00" in _entity(coordinator).todo_items[0].description

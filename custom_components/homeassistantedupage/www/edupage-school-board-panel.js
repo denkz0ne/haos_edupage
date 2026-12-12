@@ -154,6 +154,10 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       this._pendingCalendars = new Set();
       this._pendingTodos = new Set();
       this._seenStates = new Map();
+      this._menuOpen = false;
+      this._menuLoading = false;
+      this._menuItems = null;
+      this._menuError = '';
       this._localCache = { students: null, mappingAt: 0, records: new Map() };
     }
     this._connection = value.connection;
@@ -425,6 +429,22 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     return this.inlineRows(rows, `${student.key}:messages`, 10) || '<div class="empty-state">Žiadne posledné správy na zobrazenie.</div>';
   }
 
+  schoolWork(student) {
+    const work = student.school_work;
+    if (!work) return '';
+    const labels = {hw: 'Domáca úloha', exam: 'Písomka', test: 'Test', project: 'Projekt', other: 'Zadanie'};
+    const items = (work.items || []).filter((item) => item.title);
+    const timeZone = this._hass.config.time_zone || 'UTC';
+    const rows = items.map((item) => {
+      const due = item.date ? fmtDate(`${item.date}T12:00:00`, timeZone) : 'Bez pevného termínu';
+      return `<article class="task"><div><div class="task-main"><strong>${esc(labels[item.kind] || labels.other)}${item.subject ? ` · ${esc(item.subject)}` : ''}</strong><time>${esc(due)}</time></div><div class="task-text">${esc(item.title)}</div></div></article>`;
+    });
+    const stale = work.fresh ? '' : '<p class="data-note" role="status">Zoznam z EduPage sa nepodarilo obnoviť.</p>';
+    return rows.length
+      ? '<p class="data-note">Zadania priamo z EduPage (bez stavu splnenia)</p>' + this.inlineRows(rows, `${student.key}:school-work`, 4) + stale
+      : stale;
+  }
+
   todos(student) {
     const id = student.entities?.todo;
     if (this._todos[id] === undefined) {
@@ -438,14 +458,22 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       const description = plainText(item.description);
       const subject = description.match(/(?:^|\n)Predmet:\s*(.+)/i)?.[1] || (summary.includes(':') ? summary.split(':')[0] : '');
       const due = item.due ? (String(item.due).includes('T') ? dateKey(parts(item.due, timeZone)) : String(item.due).slice(0, 10)) : '';
-      return { ...item, subject, text: subject && summary.startsWith(`${subject}:`) ? summary.slice(subject.length + 1).trim() : summary, due, done: item.status === 'completed' };
-    }).sort((a, b) => Number(a.done) - Number(b.done) || (a.due || '9999').localeCompare(b.due || '9999'));
+      const published = description.match(/(?:^|\n)Zadan\u00e9:\s*(\d{4}-\d{2}-\d{2}T[^\s]+)/i)?.[1];
+      const recorded = published ? Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/i.test(published) ? published : published + 'Z') : NaN;
+      const sortDate = Number.isFinite(recorded) ? recorded : (Date.parse(due) || 0);
+      return { ...item, sortDate, subject, text: subject && summary.startsWith(`${subject}:`) ? summary.slice(subject.length + 1).trim() : summary, due, done: item.status === 'completed' };
+    }).sort((a, b) => b.sortDate - a.sortDate);
     const rows = items.map((item) => {
       const overdue = !item.done && item.due && item.due < today;
       const due = item.due === today ? 'Dnes' : item.due ? fmtDate(`${item.due}T12:00:00`, timeZone) : 'Bez termínu';
       return `<article class="task ${overdue ? 'overdue' : ''} ${item.done ? 'done' : ''}"><span class="checkbox" aria-label="${item.done ? 'Splnené' : 'Nesplnené'}">${item.done ? '✓' : ''}</span><div><div class="task-main"><strong>${esc(item.subject || 'Domáca úloha')}</strong><time>${esc(due)}</time></div><div class="task-text">${esc(item.text)}</div>${overdue || item.done ? `<div class="task-status">${overdue ? 'Po termíne' : 'Splnené'}</div>` : ''}</div></article>`;
     });
     const note = this._todoErrors[id] ? `<p class="data-note error">${esc(this._todoErrors[id])} Zobrazené sú posledné načítané úlohy.</p>` : '';
+    if (student.school_work?.items?.some((item) => item.title && item.kind === 'hw')) {
+      if (!rows.length) return note;
+      const key = esc(`${student.key}:timeline-homework`);
+      return `<details class="all-records" data-section="${key}"><summary>Úlohy z oznámení so stavom splnenia (${rows.length})</summary>${rows.join('')}</details>` + note;
+    }
     return (this.inlineRows(rows, `${student.key}:tasks`, 4) || '<div class="empty-state">Žiadne úlohy na zobrazenie.</div>') + note;
   }
 
@@ -469,13 +497,15 @@ class EduPageSchoolBoardPanel extends HTMLElement {
   }
 
   async loadCanteen() {
-    if (this._menuLoading || this._menuItems !== null) return;
+    if (this._menuLoading) return;
     const entityId = this._students.find((item) => item.entities?.canteen)?.entities.canteen;
     if (!entityId) {
       this._menuError = 'Kalendár jedálne nie je dostupný.';
       this.render();
       return;
     }
+    const generation = this._generation;
+    const hass = this._hass;
     this._menuLoading = true;
     this._menuError = '';
     this.render();
@@ -485,8 +515,8 @@ class EduPageSchoolBoardPanel extends HTMLElement {
     const startDate = localMidnightISO(today.year, today.month, today.day, timeZone);
     const endDate = localMidnightISO(end.getUTCFullYear(), end.getUTCMonth() + 1, end.getUTCDate(), timeZone);
     try {
-      this._menuItems = await this.readRecord(`canteen:${entityId}:${dateKey(today)}`, async () => {
-        const result = await this._hass.callWS({
+      const items = await this.readRecord(`canteen:${entityId}:${dateKey(today)}`, async () => {
+        const result = await hass.callWS({
           type: 'call_service', domain: 'calendar', service: 'get_events',
           target: { entity_id: entityId }, return_response: true,
           service_data: { start_date_time: startDate, end_date_time: endDate },
@@ -496,11 +526,15 @@ class EduPageSchoolBoardPanel extends HTMLElement {
         if (!Array.isArray(items) && !Array.isArray(items?.events)) throw new Error('Home Assistant nevrátil jedálny lístok.');
         return Array.isArray(items) ? items : items.events;
       });
+      if (generation === this._generation) this._menuItems = items;
     } catch (error) {
+      if (generation !== this._generation) return;
       this._menuError = error?.message || 'Jedálny lístok sa nepodarilo načítať.';
     } finally {
-      this._menuLoading = false;
-      this.render();
+      if (generation === this._generation) {
+        this._menuLoading = false;
+        this.render();
+      }
     }
   }
 
@@ -553,7 +587,7 @@ class EduPageSchoolBoardPanel extends HTMLElement {
       ${stale ? '<div class="data-note">Niektoré údaje sú z posledného úspešného načítania.</div>' : ''}
       <section class="section timetable-section">${sectionHead('Rozvrh hodín', 'calendar', `${days[0].day}. ${days[0].month}. – ${days[4].day}. ${days[4].month}.`)}${this.schedule(student)}${assignmentNote}</section>
       <section class="section messages-section">${sectionHead('Posledné správy', 'mail')}<div class="section-body">${this.messages(student)}</div></section>
-      <div class="two-panels"><section class="section tasks-section">${sectionHead('Úlohy', 'tasks')}<div class="section-body">${this.todos(student)}</div></section><section class="section grades-section">${sectionHead('Známky', 'grades')}<div class="section-body">${this.grades(student)}</div></section></div>
+      <div class="two-panels"><section class="section tasks-section">${sectionHead('Úlohy', 'tasks')}<div class="section-body">${this.schoolWork(student)}${this.todos(student)}</div></section><section class="section grades-section">${sectionHead('Známky', 'grades')}<div class="section-body">${this.grades(student)}</div></section></div>
       <div class="extras">${this.metric(student, 'timetable_changes', 'Suplovanie / zmeny', 'swap')}${this.metric(student, 'next_ringing', 'Najbližšie zvonenie', 'clock')}${this.metric(student, 'missing_teachers', 'Chýbajúci učitelia', 'people')}${this.attendance(student)}<div class="metric">${icon('chart')}<div class="metric-content"><div class="metric-label">Priemer známok</div><div class="term-values"><strong>${esc(textState(this._hass, student.entities?.term_first))}<small>1. polrok</small></strong><strong>${esc(textState(this._hass, student.entities?.term_second))}<small>2. polrok</small></strong></div></div></div></div></article>`;
   }
 

@@ -362,3 +362,68 @@ test('stale subject grades contribute to the pupil data warning', () => {
   child.entities.subjects = [{ name: 'Matematika', entity_id: 'sensor.grade' }];
   assert.match(panel.studentCard(child), /Niektoré údaje sú z posledného úspešného načítania/);
 });
+
+test('homework shows the four newest published tasks first, not the earliest deadlines', () => {
+  const panel = new (createEnvironment())();
+  panel._hass = {config: {time_zone: 'Europe/Bratislava'}};
+  panel._todos['todo.a'] = [
+    { summary: 'FirstNotice', due: '2026-10-12', description: 'Zadan\u00e9: 2026-10-01T10:00:00' },
+    { summary: 'SecondNotice', due: '2026-10-10', description: 'Zadan\u00e9: 2026-10-02T10:00:00' },
+    { summary: 'ThirdNotice', due: '2026-10-09', description: 'Zadan\u00e9: 2026-10-03T10:00:00' },
+    { summary: 'FourthNotice', due: '2026-10-08', description: 'Zadan\u00e9: 2026-10-04T10:00:00' },
+    { summary: 'NewestNotice', due: '2026-10-20', description: 'Zadan\u00e9: 2026-10-05T10:00:00' },
+  ];
+  const html = panel.todos(student('a'));
+  assert.ok(html.indexOf('NewestNotice') < html.indexOf('<details'));
+  assert.ok(html.indexOf('NewestNotice') < html.indexOf('FourthNotice'));
+  assert.ok(html.indexOf('FirstNotice') > html.indexOf('<details'));
+});
+
+test('canteen ignores late data from another HA connection', async () => {
+  const panel = new (createEnvironment())();
+  const a = student('a'); a.entities.canteen = 'calendar.canteen_a';
+  const b = student('b'); b.entities.canteen = 'calendar.canteen_b';
+  let finishOld;
+  const hass = (stu) => ({
+    connection: {}, config: {time_zone:'Europe/Bratislava'}, states:{},
+    callWS: (m) => {
+      if (m.type === 'homeassistantedupage/panel') return Promise.resolve({students:[stu]});
+      if (m.target.entity_id === 'calendar.canteen_a') return new Promise((resolve) => {finishOld = resolve;});
+      if (m.target.entity_id === 'calendar.canteen_b') return Promise.resolve(response('calendar.canteen_b', [{summary:'New menu'}]));
+      if (m.domain === 'todo') return Promise.resolve({response:{[m.target.entity_id]:{items:[]}}});
+      return Promise.resolve(response(m.target.entity_id, []));
+    },
+  });
+  panel.hass = hass(a); await tick();
+  const old = panel.loadCanteen(); await tick();
+  panel.hass = hass(b); await tick();
+  await panel.loadCanteen();
+  finishOld(response('calendar.canteen_a', [{summary:'Old menu'}]));
+  await old;
+  assert.equal(panel._menuItems[0].summary, 'New menu');
+});
+
+test('structured announcements are separate from homework and escape school-supplied text', () => {
+  const panel = new (createEnvironment())();
+  panel._hass = {config: {time_zone: 'Europe/Bratislava'}};
+  const item = student('a');
+  item.school_work = {fresh: true, items: [{kind:'exam', title:'<img> biology', date:'2026-10-10'}]};
+  const html = panel.schoolWork(item);
+  assert.match(html, /&lt;img&gt; biology/);
+  assert.doesNotMatch(html, /<img>/);
+  assert.match(html, /P\u00edsomka/);
+  assert.equal(panel.schoolWork(student('b')), '');
+});
+
+test('school homework is shown even when the notifications already contain some tasks', () => {
+  const panel = new (createEnvironment())();
+  panel._hass = {config: {time_zone: 'Europe/Bratislava'}};
+  panel._todos['todo.a'] = [{summary:'Older timeline homework'}];
+  const pupil = student('a');
+  pupil.school_work = {fresh:true, items:[
+    {kind:'hw', title:'Practice writing', subject:'Language', date:'2026-10-12'},
+    {kind:'hw', title:'Page 44 exercise', subject:'Math', date:'2026-10-12'},
+  ]};
+  assert.match(panel.schoolWork(pupil), /Practice writing/);
+  assert.match(panel.schoolWork(pupil), /Page 44 exercise/);
+});
