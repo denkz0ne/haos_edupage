@@ -104,7 +104,14 @@ async def test_expired_session_during_refresh_starts_reauth(hass: HomeAssistant)
         "async_forward_entry_setups",
         new=AsyncMock(return_value=None),
     )
+    child_p = patch.object(Edupage, "switch_to_child", new=AsyncMock(return_value=True))
+    collect_p = patch(
+        "custom_components.homeassistantedupage._collect_data",
+        new=AsyncMock(return_value={"student": {"id": 1, "name": "Test"}, "timetable": {}}),
+    )
     login_p.start()
+    child_p.start()
+    collect_p.start()
     students_p.start()
     fwd_p.start()
     coordinator = None
@@ -126,4 +133,6 @@ async def test_expired_session_during_refresh_starts_reauth(hass: HomeAssistant)
             await coordinator.async_shutdown()
         fwd_p.stop()
         students_p.stop()
+        collect_p.stop()
+        child_p.stop()
         login_p.stop()
