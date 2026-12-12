@@ -2,6 +2,14 @@
 
 Verzie tohto forku používajú formát `YYYY.MM.N`, kde `N` je poradové číslo vydania v danom mesiaci. Každá používateľsky viditeľná aktualizácia má zvýšiť verziu v `manifest.json` a pridať krátky záznam sem.
 
+## 2026.12.7
+
+- Adds an inline canteen panel below the timetable, with today's or the next available menu after lessons and an expandable full week.
+- Displays school-recorded meal pickup times by pupil and date, separately from serving hours. Missing pickup data never implies a missed meal.
+- Divides the notice board into messages from people and operational notices, with distinct icons. The desktop columns are independent; attendance and substitutions remain visible.
+- Gives the timetable a flat look with centered subjects and room labels in the bottom-left. The mobile day selector still fits without horizontal scrolling.
+- Preserves day-to-day homework display while the optional completion status is temporarily unavailable.
+
 ## 2026.12.6
 
 - Focuses the school board on one pupil at a time: timetable and compact messages on the left, nearest assignments and expandable details on the right.
