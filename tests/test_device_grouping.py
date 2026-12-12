@@ -70,6 +70,9 @@ def test_device_registry_receives_plain_keyword_arguments(hass, monkeypatch):
     import custom_components.homeassistantedupage as integration
     entry = MockConfigEntry(domain=DOMAIN, entry_id="student-kwargs-entry")
     entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    entity = registry.async_get_or_create("sensor", DOMAIN, "registry-test", config_entry=entry)
+
     class TypedDevice:
         def as_dict(self):
             return {"identifiers": {(DOMAIN, "42")}, "name": "EduPage - Example", "manufacturer": "EduPage"}
@@ -77,4 +80,5 @@ def test_device_registry_receives_plain_keyword_arguments(hass, monkeypatch):
             raise AssertionError("DeviceInfo mapping access is deprecated")
     monkeypatch.setattr(integration, "student_device_info", lambda *_: TypedDevice())
     integration._async_group_config_entry_entities(hass, entry, 42, "Example")
-    assert dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "42")}) is not None
+    device_id = registry.async_get(entity.entity_id).device_id
+    assert dr.async_get(hass).async_get(device_id).identifiers == {(DOMAIN, "42")}
